@@ -9,8 +9,8 @@ object Json extends upickle.AttributeTagged:
 
   override def tagName: String = "type"
 
-  private def text(w: Wrapper[String]): ReadWriter[w.Type] = readwriter[String].bimap(_.value, w(_))
-  private def number(w: Wrapper[Long]): ReadWriter[w.Type] = readwriter[Long].bimap(_.value, w(_))
+  private def text(w: Wrapped[String]): ReadWriter[w.Type] = readwriter[String].bimap(_.value, w(_))
+  private def number(w: Wrapped[Long]): ReadWriter[w.Type] = readwriter[Long].bimap(_.value, w(_))
 
   given ReadWriter[MemberId]   = text(MemberId)
   given ReadWriter[DeviceId]   = text(DeviceId)
