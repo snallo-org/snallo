@@ -6,6 +6,7 @@ A messaging app in Scala, at an early stage: there is a server, but no client ye
 |---|---|
 | [common/](common) | Data model, protocol and rules, shared by the server (JVM) and the clients (JS) |
 | [server/](server) | The server: rules, storage and network |
+| [AGENTS.md](AGENTS.md) | Rules and pitfalls, for agents and humans |
 | [PROTOCOL.md](PROTOCOL.md) | How clients and server talk to each other |
 | [snallo-reqt](https://github.com/snallo-org/snallo-reqt) | Requirements, proposals and bug reports |
 | [get.snallo.org](https://github.com/snallo-org/get.snallo.org) | The web page for getting snallo |

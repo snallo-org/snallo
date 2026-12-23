@@ -211,3 +211,15 @@ class ChatServerSuite extends munit.FunSuite:
       gaveUp.waitUntilTrue()
       assert(alma.isSilent)
     finally server.stop()
+
+  directories.test("newPhone: a member who has lost the only phone is the same member on the new one"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val before = withServer(dir)(port => Client(port).accept(code, TestDevice()))
+    val eventStore = EventStore(dir)
+    val admin = Admin(StateStore(eventStore), RealEnv)
+    val newCode = try admin.inviteDevice("Alma").fold(fail(_), identity) finally eventStore.close()
+    withServer(dir): port =>
+      val after = Client(port).accept(newCode, TestDevice())
+      assertEquals(after.member, before.member)
+      assertEquals(after.members, before.members)
+      assertNotEquals(after.device, before.device)

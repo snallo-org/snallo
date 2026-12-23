@@ -1,0 +1,34 @@
+# AGENTS.md: snallo
+
+Instructions for agents, whichever model they run. Cold start: read [EMBER.md](EMBER.md), then this file.
+
+## Rules
+
+- This repo is public. No secrets, no invitation links, no private information.
+- Everything is written in English, in a simple and direct style. Names say what things are.
+- Code comes only from maintainers and the agents they use. The maintainer who sends it is responsible for it.
+- Requirements are in [snallo-reqt](https://github.com/snallo-org/snallo-reqt). If something turns out to be missing
+  there while you build, add it there too. Test names start with the name of the requirement they concern.
+- Commit messages have no lines that credit an AI. Never force-push.
+- `sbt test` has to pass before a push.
+
+## How the code is arranged
+
+- `common/`: data and pure functions only. No threads, files, network or `java.time`, since it also runs in web browsers.
+  `Model.scala` and `Protocol.scala` are written to be read by humans, without annotations.
+- `server/`: `Core` has all rules and is pure, given an `Env` with time and randomness. `ChatServer` performs the effects
+  that the core asks for. One thread owns the state: do not touch the state or the files from any other thread.
+- Save first, then tell. If saving fails, the server stops, since the state in memory may differ from the disk.
+
+## Good to know
+
+- uPickle: use `ReadWriter.derived`. `macroRW` does not work for our enums.
+- uPickle reads a JSON `null` as a Scala `null` for any type. `Json.decode` refuses that, so always use it for data from
+  outside.
+- An enum case without parameters is written as a plain string. Give each protocol message at least one field.
+- Renaming a case or a field changes the protocol and the files on disk. The tests compare with the examples in
+  `PROTOCOL.md`, but there is no such protection yet for `Change` in `Registry.scala`.
+- Jetty: a listener has to ask for each message with `demand`. We do that after a message is handled, so a client cannot
+  fill the queue.
+- When searching and replacing, use `git grep`, so that `target/` is left alone.
+- A JVM that is stopped with SIGTERM exits with 143. That is a normal stop.
