@@ -1,0 +1,104 @@
+package snallo.client
+
+import snallo.*
+import snallo.Json.given
+import org.scalajs.dom
+import scala.concurrent.Future
+import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
+import scala.scalajs.js
+import scala.util.{Failure, Success}
+
+/** The key of this device, and what is saved together with it. */
+case class Saved(key: DeviceKey, access: SavedAccess)
+
+/** Where a client keeps its key: a web browser and a terminal do it in different ways. */
+trait DeviceStore:
+  def load(): Future[Option[Saved]]
+  /** Replaces what was saved before. It is safely saved when the Future is completed. */
+  def save(saved: Saved): Future[Unit]
+
+/** Performs what the core asks for: network, key and clock. JavaScript has a single thread, so nothing has to be protected.
+  *
+  * @param address      of the WebSocket, for example wss://app.snallo.org/ws
+  * @param onChange     called every time the state has changed
+  * @param onForgetLink called when the link that was opened is not needed any more
+  */
+class Client(address: String, store: DeviceStore, onChange: ClientState => Unit, onForgetLink: () => Unit):
+  private var state = ClientState()
+  private var socket = Option.empty[dom.WebSocket]
+  private var saved = Option.empty[Saved]
+
+  /** @param code from the link that was opened, if any */
+  def start(code: Option[InviteCode]): Unit =
+    store.load().onComplete:
+      case Success(found) =>
+        saved = found
+        receive(Input.Started(found.map(_.access), code))
+        js.timers.setInterval(1000)(receive(Input.Tick))
+      case Failure(e) => // for example a private window in some web browsers
+        report("The key could not be read", e)
+        receive(Input.KeyNotSaved)
+
+  def receive(input: Input): Unit =
+    val (next, effects) = ClientCore.receive(state, input, now = js.Date.now().toLong)
+    val isChanged = next != state
+    state = next
+    if isChanged then onChange(state)
+    effects.foreach(perform)
+
+  private def perform(effect: Effect): Unit = effect match
+    case Effect.Connect       => connect()
+    case Effect.Disconnect    => disconnect()
+    case Effect.Send(message) =>
+      // If the connection is being closed the message is lost, but the client asks again when it is back.
+      socket.filter(_.readyState == dom.WebSocket.OPEN).foreach(_.send(Json.encode(message)))
+
+    case Effect.Sign(challenge) =>
+      for Saved(key, _) <- saved do
+        key.sign(Protocol.textToSign(challenge)).onComplete:
+          case Success(signature) => receive(Input.Signed(challenge, key.publicKey, signature))
+          case Failure(e)         => report("Could not sign", e) // the core gives up waiting, and tries again
+
+    case Effect.CreateKey(code) =>
+      val created =
+        for
+          key <- DeviceKey.create()
+          next = Saved(key, SavedAccess(code, device = None))
+          _   <- store.save(next)
+        yield next
+      created.onComplete:
+        case Success(next) =>
+          saved = Some(next)
+          receive(Input.KeySaved(code))
+        case Failure(e) =>
+          report("The key could not be saved", e)
+          receive(Input.KeyNotSaved)
+
+    case Effect.SaveDevice(device) =>
+      for old <- saved do
+        val next = old.copy(access = old.access.copy(device = Some(device)))
+        saved = Some(next)
+        // If it fails, the device joins again with the same key the next time, which is allowed.
+        store.save(next).failed.foreach(report("The device could not be saved", _))
+
+    case Effect.ForgetLink => onForgetLink()
+
+  private def connect(): Unit =
+    disconnect()
+    val opened = dom.WebSocket(address)
+    socket = Some(opened)
+    // Events from a connection that has been replaced are ignored.
+    def ifCurrent(input: => Input): Unit = if socket.contains(opened) then receive(input)
+    opened.onopen = _ => ifCurrent(Input.Opened)
+    opened.onclose = _ => ifCurrent { socket = None; Input.Closed }
+    opened.onmessage = event =>
+      // A message of an unknown type is ignored, since the server may be newer than the client.
+      Json.decode[ToClient](event.data.toString).foreach(message => ifCurrent(Input.Received(message)))
+
+  private def disconnect(): Unit =
+    val old = socket
+    socket = None
+    old.foreach(_.close())
+
+  /** For the developer. Never contains what members have written. */
+  private def report(what: String, e: Throwable): Unit = dom.console.error(s"$what: ${e.getMessage}")

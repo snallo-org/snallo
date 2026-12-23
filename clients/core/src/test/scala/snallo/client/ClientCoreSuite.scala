@@ -1,0 +1,310 @@
+package snallo.client
+
+import snallo.*
+
+class ClientCoreSuite extends munit.FunSuite:
+  import ClientCore.*
+
+  private val (alma, bo) = (Member(MemberId("m1"), "Alma", None), Member(MemberId("m2"), "Bo", Some(MemberId("m1"))))
+  private val family = Channel(ChannelId("c1"), "family")
+  private val (code, otherCode) = (InviteCode("code"), InviteCode("other"))
+  private val device = DeviceId("d1")
+  private val challenge = Challenge("random")
+  private val signedIn = ToClient.SignedIn(alma.id, device, Seq(alma, bo), Seq(family))
+  private val saved = SavedAccess(code, Some(device))
+
+  private def posted(nr: Long, by: Member = bo, sendId: String = "x") =
+    Entry(EntryNr(nr), Event.Posted(by.id, Millis(nr), SendId(sendId), Content.Plain(s"nr $nr")))
+  private def entries(nrs: Iterable[Int], lastNr: Int) =
+    ToClient.Entries(family.id, nrs.toSeq.map(posted(_)), EntryNr(lastNr))
+
+  /** A client where the test decides what time it is and what the server says. */
+  private class Fixture:
+    var now = 1_000_000L
+    var state = ClientState()
+
+    def receive(input: Input): Vector[Effect] =
+      val (next, effects) = ClientCore.receive(state, input, now)
+      state = next
+      effects
+
+    def hear(message: ToClient): Vector[Effect] = receive(Input.Received(message))
+    def sent(effects: Vector[Effect]): Vector[ToServer] = effects.collect { case Effect.Send(m) => m }
+    def write(sendId: String): Vector[ToServer] = sent(receive(Input.Write(family.id, SendId(sendId), s"text $sendId")))
+    def nrs: Vector[Long] = state.history(family.id).entries.map(_.nr.value)
+
+    def after(ms: Long): Vector[Effect] =
+      now += ms
+      receive(Input.Tick)
+
+    /** From an open connection until the server has accepted the device. */
+    def signIn(): Vector[Effect] =
+      assertEquals(receive(Input.Opened), Vector(Effect.Send(ToServer.Hello(Protocol.Version))))
+      assertEquals(hear(ToClient.Welcome(Protocol.Version, challenge)), Vector(Effect.Sign(challenge)))
+      assertEquals(sent(receive(Input.Signed(challenge, PublicKey("key"), Signature("signature")))).size, 1)
+      hear(signedIn)
+
+  private def online(lastNr: Int = 0): Fixture =
+    val f = Fixture()
+    assertEquals(f.receive(Input.Started(Some(saved), None)), Vector(Effect.Connect))
+    f.signIn()
+    f.hear(entries((lastNr - PageSize + 1).max(1) to lastNr, lastNr))
+    f
+
+  test("inviteLink: the link is not used until the person says yes, and the key is saved before it is used"):
+    val f = Fixture()
+    assertEquals(f.receive(Input.Started(None, Some(code))), Vector.empty)
+    assertEquals(f.state.access, Access.Invited(code))
+    assertEquals(f.receive(Input.Join), Vector(Effect.CreateKey(code)))
+    assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Connect))
+    assertEquals(f.signIn(), Vector(Effect.SaveDevice(device), Effect.ForgetLink, Effect.Send(ToServer.ReadLatest(family.id, PageSize))))
+    assertEquals(f.state.access, Access.Joined(device))
+    assert(f.state.isOnline && f.state.isAdmin)
+
+  test("inviteLink: if the answer never comes, the same code and key are used again, also after a restart"):
+    val f = Fixture()
+    f.receive(Input.Started(Some(SavedAccess(code, None)), None))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    val (key, signature) = (PublicKey("key"), Signature("signature"))
+    val join = Vector(Effect.Send(ToServer.AcceptInvite(code, key, signature)))
+    assertEquals(f.receive(Input.Signed(challenge, key, signature)), join)
+    f.receive(Input.Closed)
+    assertEquals(f.after(1000), Vector(Effect.Connect))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    assertEquals(f.receive(Input.Signed(challenge, key, signature)), join)
+
+  test("linkWorksOnce: a refused link is not tried again, but another link can be used"):
+    val f = Fixture()
+    f.receive(Input.Started(Some(SavedAccess(code, None)), Some(code)))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    assertEquals(f.hear(ToClient.Failed(Reason.BadInvite, None)), Vector(Effect.Disconnect))
+    assertEquals(f.state.access, Access.Refused(Reason.BadInvite))
+    assertEquals(f.after(100_000), Vector.empty)
+    assertEquals(f.receive(Input.WokeUp), Vector.empty)
+    f.receive(Input.Started(Some(SavedAccess(code, None)), Some(otherCode)))
+    assertEquals(f.state.access, Access.Invited(otherCode))
+
+  test("deviceKey: a device that has joined does not use up a link that is meant for someone else"):
+    val f = Fixture()
+    f.receive(Input.Started(Some(saved), Some(otherCode)))
+    f.signIn()
+    assertEquals(f.state.notice, Some(Notice.LinkNotUsed))
+    val again = Fixture()
+    again.receive(Input.Started(Some(saved), Some(code))) // its own old link
+    again.signIn()
+    assertEquals(again.state.notice, None)
+
+  test("deviceKey: a device that the server does not know can join with a new link"):
+    val f = Fixture()
+    f.receive(Input.Started(Some(saved), Some(otherCode)))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Failed(Reason.UnknownDevice, None))
+    assertEquals(f.state.access, Access.Invited(otherCode))
+
+  test("a signature that comes too late is not sent"):
+    val f = Fixture()
+    f.receive(Input.Started(Some(saved), None))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.receive(Input.Closed)
+    assertEquals(f.receive(Input.Signed(challenge, PublicKey("key"), Signature("s"))), Vector.empty)
+
+  test("familyChannel: a message waits until the server has confirmed it"):
+    val f = online()
+    assertEquals(f.write("1"), Vector(ToServer.Post(family.id, SendId("1"), Content.Plain("text 1"))))
+    assertEquals(f.state.outbox.map(_.sendId.value), Vector("1"))
+    f.hear(ToClient.Entries(family.id, Seq(posted(1, by = bo, sendId = "1")), EntryNr(1))) // the same id, but from Bo
+    assertEquals(f.state.outbox.size, 1)
+    f.hear(ToClient.Entries(family.id, Seq(posted(2, by = alma, sendId = "1")), EntryNr(2)))
+    assertEquals(f.state.outbox, Vector.empty)
+    assertEquals(f.nrs, Vector(1L, 2L))
+
+  test("sendAgainSafely: what is written while offline, or not confirmed, is sent in order when the client is back"):
+    val f = online()
+    f.write("1")
+    f.receive(Input.Closed)
+    assertEquals(f.write("2"), Vector.empty)
+    assertEquals(f.after(1000), Vector(Effect.Connect))
+    assertEquals(f.sent(f.signIn()).collect { case ToServer.Post(_, id, _) => id.value }, Vector("1", "2"))
+
+  test("familyChannel: a refused message is not sent again, and can be removed"):
+    val f = online()
+    f.write("1")
+    f.receive(Input.Discard(SendId("1")))
+    assertEquals(f.state.outbox.size, 1) // it is on its way, so it is too late
+    f.hear(ToClient.Failed(Reason.BadMessage, Some(SendId("1"))))
+    assertEquals(f.state.outbox.map(_.problem), Vector(Some(Reason.BadMessage)))
+    f.receive(Input.Closed)
+    f.after(1000)
+    assertEquals(f.sent(f.signIn()).collect { case p: ToServer.Post => p }, Vector.empty)
+    f.receive(Input.Discard(SendId("1")))
+    assertEquals(f.state.outbox, Vector.empty)
+
+  test("savedHistory: after a break, the client asks until it has everything"):
+    val f = online(lastNr = 10)
+    f.receive(Input.Closed)
+    f.after(1000)
+    assertEquals(f.sent(f.signIn()), Vector(ToServer.ReadAfter(family.id, EntryNr(10), 200)))
+    assertEquals(f.sent(f.hear(entries(11 to 210, 300))), Vector(ToServer.ReadAfter(family.id, EntryNr(210), 200)))
+    assertEquals(f.sent(f.hear(entries(Seq(301), 301))), Vector.empty) // new, and leaves a gap: it has already asked
+    assertEquals(f.sent(f.hear(entries(211 to 301, 301))), Vector.empty)
+    assertEquals(f.nrs, (1L to 301L).toVector)
+
+  test("savedHistory: earlier entries are fetched when the member asks for them"):
+    val f = online(lastNr = 120)
+    assertEquals(f.nrs, (71L to 120L).toVector)
+    assert(f.state.history(family.id).hasEarlier)
+    for _ <- 1 to 2 do // pressing twice does no harm
+      assertEquals(f.sent(f.receive(Input.ReadEarlier(family.id))), Vector(ToServer.ReadBefore(family.id, EntryNr(71), PageSize)))
+    for _ <- 1 to 2 do f.hear(entries(21 to 70, 120))
+    f.hear(entries(1 to 20, 120))
+    assertEquals(f.nrs, (1L to 120L).toVector)
+    assert(!f.state.history(family.id).hasEarlier)
+
+  test("savedHistory: if the server has less than before, the client starts again from what it has"):
+    val f = online(lastNr = 10)
+    assertEquals(f.sent(f.hear(entries(Seq.empty, 5))), Vector(ToServer.ReadLatest(family.id, PageSize)))
+    f.hear(entries(1 to 5, 5))
+    assertEquals(f.nrs, (1L to 5L).toVector)
+
+  test("the client waits longer for each failed attempt, but tries at once when the device wakes up"):
+    val f = online()
+    f.receive(Input.Closed)
+    val delays = (1 to 7).map: _ =>
+      val start = f.now
+      while f.after(1000) != Vector(Effect.Connect) do ()
+      f.receive(Input.Closed)
+      (f.now - start) / 1000
+    assertEquals(delays, Vector(1L, 2L, 4L, 8L, 16L, 30L, 30L))
+    assertEquals(f.receive(Input.WokeUp), Vector(Effect.Connect))
+    f.signIn()
+    f.receive(Input.Closed)
+    assertEquals(f.after(1000), Vector(Effect.Connect))
+
+  test("a connection that does not answer is replaced, wherever it stops"):
+    def isReplaced(f: Fixture) =
+      assertEquals(f.after(AnswerTimeout), Vector.empty)
+      assertEquals(f.after(1), Vector(Effect.Disconnect))
+      assertEquals(f.after(30_000), Vector(Effect.Connect))
+    val f = Fixture()
+    f.receive(Input.Started(Some(saved), None))
+    isReplaced(f)
+    f.receive(Input.Opened)
+    isReplaced(f)
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    isReplaced(f)
+    f.signIn()
+    f.hear(entries(Seq.empty, 0))
+    f.write("1")
+    isReplaced(f)
+
+  test("a quiet connection is checked, and one that has been asleep for long is replaced at once"):
+    val f = online(lastNr = 3)
+    val question = Vector(Effect.Send(ToServer.ReadAfter(family.id, EntryNr(3), 200)))
+    assertEquals(f.after(QuietTime), Vector.empty)
+    assertEquals(f.after(1), question)
+    f.hear(entries(Seq.empty, 3))
+    assertEquals(f.receive(Input.WokeUp), question)
+    f.hear(entries(Seq.empty, 3))
+    f.now += DeadTime + 1
+    assertEquals(f.receive(Input.WokeUp), Vector(Effect.Disconnect, Effect.Connect))
+
+  test("inviteLink: an invitation is shown until it is closed, and a refusal is told"):
+    val f = online()
+    assertEquals(f.sent(f.receive(Input.Invite("Cai"))), Vector(ToServer.Invite("Cai")))
+    f.hear(ToClient.Invited("Cai", otherCode))
+    assertEquals(f.state.invitation, Some(Invitation("Cai", otherCode)))
+    f.receive(Input.CloseInvitation)
+    assertEquals(f.state.invitation, None)
+    f.hear(ToClient.Failed(Reason.NotAllowed, None))
+    assertEquals(f.state.notice, Some(Notice.NotDone(Reason.NotAllowed)))
+
+  test("protocolVersion: a client that is too old does not go on trying"):
+    val f = Fixture()
+    f.receive(Input.Started(Some(saved), None))
+    f.receive(Input.Opened)
+    assertEquals(f.hear(ToClient.Failed(Reason.WrongVersion, None)), Vector(Effect.Disconnect))
+    assertEquals(f.state.access, Access.Refused(Reason.WrongVersion))
+    assertEquals(f.after(100_000), Vector.empty)
+
+  test("whatever happens to the network, every message ends up once in every client, in the same order"):
+    for seed <- 1 to 300 do
+      val random = java.util.Random(seed)
+      val nbrOfClients = 3
+      val clients = Vector.fill(nbrOfClients)(Fixture())
+      val members = Vector.tabulate(nbrOfClients)(i => Member(MemberId(s"m$i"), s"Member $i", None))
+      var log = EventLog()
+      // Messages on their way in each direction. Losing a connection empties both.
+      val toServer = Array.fill(nbrOfClients)(Vector.empty[ToServer])
+      val toClient = Array.fill(nbrOfClients)(Vector.empty[ToClient])
+      val isConnected = Array.fill(nbrOfClients)(false)
+      val isSignedIn = Array.fill(nbrOfClients)(false)
+
+      def perform(i: Int, effects: Vector[Effect]): Unit = effects.foreach:
+        case Effect.Connect       => isConnected(i) = true; give(i, Input.Opened)
+        case Effect.Disconnect    => cut(i)
+        case Effect.Send(message) => if isConnected(i) then toServer(i) :+= message
+        case Effect.Sign(c)       => give(i, Input.Signed(c, PublicKey("k"), Signature("s")))
+        case _                    => ()
+      def give(i: Int, input: Input): Unit = perform(i, clients(i).receive(input))
+      def cut(i: Int): Unit =
+        toServer(i) = Vector.empty; toClient(i) = Vector.empty; isConnected(i) = false; isSignedIn(i) = false
+
+      def serve(i: Int): Unit = for message <- toServer(i).headOption do
+        toServer(i) = toServer(i).tail
+        def answer(m: ToClient) = toClient(i) :+= m
+        def read(found: Vector[Entry]) = answer(ToClient.Entries(family.id, found, log.lastNr))
+        message match
+          case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge))
+          case _: ToServer.SignIn =>
+            isSignedIn(i) = true
+            answer(ToClient.SignedIn(members(i).id, device, members, Seq(family)))
+          case ToServer.Post(_, sendId, content) => log.findPosted(members(i).id, sendId) match
+            case Some(entry) => read(Vector(entry))
+            case None =>
+              val (longer, entry) = log.add(Event.Posted(members(i).id, Millis(0), sendId, content))
+              log = longer
+              for j <- 0 until nbrOfClients if isSignedIn(j) do
+                toClient(j) :+= ToClient.Entries(family.id, Seq(entry), log.lastNr)
+          case ToServer.ReadLatest(_, n)     => read(log.latest(n))
+          case ToServer.ReadAfter(_, nr, n)  => read(log.after(nr, n.min(3))) // small pages, to get many of them
+          case ToServer.ReadBefore(_, nr, n) => read(log.before(nr, n))
+          case other                         => fail(s"unexpected: $other")
+
+      def deliver(i: Int): Unit = for message <- toClient(i).headOption do
+        toClient(i) = toClient(i).tail
+        give(i, Input.Received(message))
+
+      def tick(ms: Long): Unit = for i <- 0 until nbrOfClients do
+        clients(i).now += ms
+        give(i, Input.Tick)
+
+      for i <- 0 until nbrOfClients do give(i, Input.Started(Some(saved), None))
+      var nbrOfWritten = 0
+      for _ <- 1 to 400 do
+        val i = random.nextInt(nbrOfClients)
+        random.nextInt(20) match
+          case 0         => cut(i); give(i, Input.Closed)
+          case 1         => cut(i) // without telling the client
+          case 2         => give(i, Input.WokeUp)
+          case 3 | 4     => tick(random.nextInt(5000))
+          case 5 | 6 | 7 =>
+            nbrOfWritten += 1
+            give(i, Input.Write(family.id, SendId(s"$nbrOfWritten"), s"text $nbrOfWritten"))
+          case n if n < 14 => serve(i)
+          case _           => deliver(i)
+      // The network works again. Long enough for the longest wait between two attempts.
+      for _ <- 1 to 200 do
+        tick(1000)
+        for _ <- 1 to 30; i <- 0 until nbrOfClients do { serve(i); deliver(i) }
+      assertEquals(log.entries.size, nbrOfWritten, s"seed $seed")
+      for f <- clients do
+        assertEquals(f.state.outbox, Vector.empty, s"seed $seed")
+        val got = f.state.history(family.id).entries
+        assertEquals(got, log.entries.takeRight(got.size), s"seed $seed")
+        assert(got.nonEmpty, s"seed $seed")

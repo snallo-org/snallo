@@ -5,7 +5,7 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wu
 
 lazy val root = project
   .in(file("."))
-  .aggregate(common.jvm, common.js, server)
+  .aggregate(common.jvm, common.js, server, clientCore)
   .settings(publish / skip := true)
 
 /** Data and pure functions, used by the server (JVM) and the clients (JS). */
@@ -37,4 +37,15 @@ lazy val server = project
     run / outputStrategy := Some(StdoutOutput),
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork         := true,
+  )
+
+/** What all clients have in common: the rules, and the connection to the server. */
+lazy val clientCore = project
+  .in(file("clients/core"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(common.js)
+  .settings(
+    name := "snallo-client-core",
+    libraryDependencies += "org.scala-js"  %%% "scalajs-dom" % "2.8.1",
+    libraryDependencies += "org.scalameta" %%% "munit"       % "1.3.7" % Test,
   )
