@@ -6,12 +6,15 @@ import snallo.*
 /** What a client can be told: by the member, by the server, by the clock or by the device. */
 enum Input:
   /** @param saved what is saved on the device, if it has a key
-    * @param code  from the link that was opened, if any
+    * @param code   from the link that was opened, if any
+    * @param unsent messages that were written the last time, and were never confirmed
     */
-  case Started(saved: Option[SavedAccess], code: Option[InviteCode])
+  case Started(saved: Option[SavedAccess], code: Option[InviteCode], unsent: Vector[Outgoing] = Vector.empty)
   case Join
   case KeySaved(code: InviteCode)
   case KeyNotSaved
+  /** The key on this device does not work any more. */
+  case CannotSign
   case Opened
   case Closed
   case Received(message: ToClient)
@@ -52,7 +55,9 @@ object ClientCore:
   /** How many entries to ask for at first, and when the member wants to see earlier ones. */
   val PageSize = 50
 
-  /** If the server has not answered after this long, the connection is considered lost. */
+  /** If the server has not answered after this long, the connection is considered lost. After failed attempts the client
+    * is more patient, since the network may be slow.
+    */
   val AnswerTimeout = 8_000L
 
   /** If nothing has been heard for this long, the client asks if there is anything new. */
@@ -63,20 +68,26 @@ object ClientCore:
 
   val MaxRetryDelay = 30_000L
 
+  /** An attempt to connect that is older than this is started over when the device wakes up. */
+  val FreshTime = 2_000L
+
   /** @param now milliseconds, according to the clock of the device */
   def receive(state: ClientState, input: Input, now: Long): Result = input match
-    case Input.Started(saved, code) => started(state, saved, code, now)
+    case Input.Started(saved, code, unsent) => started(state.copy(outbox = unsent), saved, code, now)
 
     case Input.Join => state.access match
       case Invited(code) => (state, Vector(CreateKey(code)))
       case _             => (state, Vector.empty)
 
-    case Input.KeySaved(code) => connect(state.copy(access = Joining(code)), now)
+    // What was not sent before can have been written by someone else, as another member.
+    case Input.KeySaved(code) => connect(state.copy(access = Joining(code), outbox = Vector.empty), now)
     case Input.KeyNotSaved    => (state.copy(access = CannotSaveKey), Vector.empty)
+
+    case Input.CannotSign => notSignedIn(state, Reason.BadSignature, now)
 
     case Input.Opened =>
       if state.link != Connecting then (state, Vector.empty)
-      else ask(state.copy(link = WaitingForWelcome), now, ToServer.Hello(Protocol.Version))
+      else ask(state.copy(link = WaitingForWelcome, waitingSince = None), now, ToServer.Hello(Protocol.Version))
 
     case Input.Closed => (offline(state, now), Vector.empty)
 
@@ -106,8 +117,8 @@ object ClientCore:
       case Some(nr) if state.isOnline => ask(state, now, ToServer.ReadBefore(channel, nr, PageSize))
       case _                          => (state, Vector.empty)
 
-    case Input.Invite(name)         => if state.isOnline then ask(state, now, ToServer.Invite(name)) else (state, Vector.empty)
-    case Input.InviteDevice(member) => if state.isOnline then ask(state, now, ToServer.InviteDevice(member)) else (state, Vector.empty)
+    case Input.Invite(name)         => askForInvitation(state, now, ToServer.Invite(name))
+    case Input.InviteDevice(member) => askForInvitation(state, now, ToServer.InviteDevice(member))
     case Input.CloseInvitation      => (state.copy(invitation = None), Vector.empty)
     case Input.CloseNotice          => (state.copy(notice = None), Vector.empty)
 
@@ -128,6 +139,10 @@ object ClientCore:
     val next = if messages.isEmpty then state else state.copy(waitingSince = state.waitingSince.orElse(Some(now)))
     (next, messages.toVector.map(Send(_)))
 
+  /** It is not asked for again if the connection is lost, since the server may already have created it. */
+  private def askForInvitation(state: ClientState, now: Long, message: ToServer): Result =
+    if state.isOnline && !state.isInviting then ask(state.copy(isInviting = true), now, message) else (state, Vector.empty)
+
   /** The connection is lost. The client tries again after a while, and waits longer for each time that it fails. */
   private def offline(state: ClientState, now: Long): ClientState =
     val isWelcome = state.access match
@@ -138,33 +153,39 @@ object ClientCore:
       link = Offline(retryAt = Option.when(isWelcome)(now + delay)),
       nbrOfFailedAttempts = state.nbrOfFailedAttempts + 1,
       waitingSince = None,
+      isInviting = false,
+      notice = if state.isInviting then Some(Notice.NoAnswer) else state.notice,
       histories = state.histories.map((id, h) => id -> h.copy(askedAfter = None)),
     )
 
   private def disconnect(state: ClientState, now: Long): Result = (offline(state, now), Vector(Disconnect))
 
+  private def patience(state: ClientState): Long = AnswerTimeout * (1 + state.nbrOfFailedAttempts.min(3))
+
   private def tick(state: ClientState, now: Long): Result = state.link match
     case Offline(Some(retryAt)) if now >= retryAt                    => connect(state, now)
     case Offline(_)                                                  => (state, Vector.empty)
-    case _ if state.waitingSince.exists(now - _ > AnswerTimeout)     => disconnect(state, now)
+    case _ if state.waitingSince.exists(now - _ > patience(state)) => disconnect(state, now)
     case Online if state.waitingSince.isEmpty && now - state.heardAt > QuietTime => askForNews(state, now)
     case _                                                           => (state, Vector.empty)
 
-  private def wokeUp(state: ClientState, now: Long): Result = state.link match
-    case Offline(Some(_))                             => connect(state, now)
-    case Online if now - state.heardAt > DeadTime =>
+  private def wokeUp(state: ClientState, now: Long): Result =
+    def startOver(): Result =
       val (lost, effects) = disconnect(state, now)
-      val (next, more) = connect(lost, now)
+      val (next, more) = connect(lost.copy(nbrOfFailedAttempts = 0), now)
       (next, effects ++ more)
-    case Online => askForNews(state, now)
-    case _      => (state, Vector.empty)
+    state.link match
+      case Offline(None)    => (state, Vector.empty)
+      case Offline(Some(_)) => connect(state.copy(nbrOfFailedAttempts = 0), now)
+      case Online           => if now - state.heardAt > DeadTime then startOver() else askForNews(state, now)
+      case _                => if state.waitingSince.exists(now - _ > FreshTime) then startOver() else (state, Vector.empty)
 
   /** The answer also shows that the connection works, which a web browser cannot tell by itself. */
   private def askForNews(state: ClientState, now: Long): Result =
     ask(state, now, state.channels.map(c => question(c.id, state.history(c.id)))*)
 
   private def question(channel: ChannelId, history: History): ToServer = history.lastNr match
-    case Some(nr) => ToServer.ReadAfter(channel, nr, Protocol.MaxNbrOfItems)
+    case Some(nr) => ToServer.ReadAfter(channel, nr, PageSize)
     case None     => ToServer.ReadLatest(channel, PageSize)
 
   private def post(outgoing: Outgoing): ToServer = ToServer.Post(outgoing.channel, outgoing.sendId, outgoing.content)
@@ -179,7 +200,7 @@ object ClientCore:
     case ToClient.MemberJoined(member) =>
       (state.copy(members = state.members.filterNot(_.id == member.id) :+ member), Vector.empty)
 
-    case ToClient.Invited(name, code) => (state.copy(invitation = Some(Invitation(name, code))), Vector.empty)
+    case ToClient.Invited(name, code) => (state.copy(invitation = Some(Invitation(name, code)), isInviting = false), Vector.empty)
 
     case ToClient.Entries(channel, entries, lastNr) => gotEntries(state, channel, entries.toVector, lastNr, now)
 
@@ -188,7 +209,7 @@ object ClientCore:
       (state.copy(outbox = outbox), Vector.empty)
 
     case ToClient.Failed(reason, None) =>
-      if state.isOnline then (state.copy(notice = Some(Notice.NotDone(reason))), Vector.empty)
+      if state.isOnline then (state.copy(notice = Some(Notice.NotDone(reason)), isInviting = false), Vector.empty)
       else notSignedIn(state, reason, now)
 
   private def notSignedIn(state: ClientState, reason: Reason, now: Long): Result =
@@ -210,7 +231,6 @@ object ClientCore:
     val next = state.copy(
       access = Joined(in.device),
       link = Online,
-      nbrOfFailedAttempts = 0,
       me = Some(in.member),
       members = in.members.toVector,
       channels = in.channels.toVector,
@@ -223,7 +243,10 @@ object ClientCore:
 
   private def gotEntries(state: ClientState, channel: ChannelId, entries: Vector[Entry], lastNr: EntryNr, now: Long): Result =
     val confirmed = entries.map(_.event).collect { case Event.Posted(by, _, sendId, _) if state.me.contains(by) => sendId }.toSet
-    val next = state.copy(outbox = state.outbox.filterNot(o => o.channel == channel && confirmed(o.sendId)))
+    val next = state.copy(
+      outbox = state.outbox.filterNot(o => o.channel == channel && confirmed(o.sendId)),
+      nbrOfFailedAttempts = 0, // not already when signing in, since the network may be too slow for what comes after it
+    )
     val old = next.history(channel)
     def withHistory(h: History): ClientState = next.copy(histories = next.histories + (channel -> h))
     if old.lastNr.exists(_.value > lastNr.value) then
@@ -235,5 +258,5 @@ object ClientCore:
       history.lastNr match
         case Some(nr) if nr.value < lastNr.value && !history.askedAfter.contains(nr) =>
           val asked = withHistory(history.copy(askedAfter = Some(nr)))
-          ask(asked, now, ToServer.ReadAfter(channel, nr, Protocol.MaxNbrOfItems))
+          ask(asked, now, ToServer.ReadAfter(channel, nr, PageSize))
         case _ => (withHistory(history), Vector.empty)

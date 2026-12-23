@@ -10,7 +10,8 @@ import scala.scalajs.js
 class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input => Unit):
   private val shownRows = state.map(Row.all(_, channel)).distinct
   private val history = state.map(_.history(channel)).distinct
-  private val draft = Var("")
+  private val draft = Var(BrowserStore.loadDraft(channel))
+  private val nbrOfTooMany = draft.signal.map(_.trim.length - Protocol.MaxTextLength)
 
   /** True as long as the member has not scrolled up. New messages are then scrolled into view. */
   private val isAtBottom = Var(true)
@@ -21,6 +22,8 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
   private var firstNr = Option.empty[EntryNr]
   private var lastNr = Option.empty[EntryNr]
   private var hasMoreAbove = false
+  /** The content has changed, and `adjust` will soon scroll. Until then it is not the member who has scrolled. */
+  private var isChanging = false
   /** From the top of what is visible to the end. It is kept when earlier messages are added above. */
   private var distanceToEnd = 0.0
 
@@ -34,7 +37,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
     child.maybe <-- state.map(s => s.isOnline && s.histories.contains(channel) && Row.all(s, channel).isEmpty).distinct
       .map(Option.when(_)(p(cls := "empty muted", Texts.NoMessages))),
     children <-- shownRows.split(_.key)((_, first, row) => showRow(first, row)),
-    onScroll --> (_ => scrolled()),
+    onScroll --> (_ => if !isChanging then scrolled()),
   )
 
   val element: HtmlElement = sectionTag(
@@ -45,12 +48,14 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
       child.maybe <-- hasNewer.distinct.map(Option.when(_)(
         button(cls := "newer main", tpe := "button", Texts.NewMessages, onClick --> (_ => scrollToBottom()))
       )),
+      child.maybe <-- nbrOfTooMany.map(n => Option.when(n > 0)(n)).distinct.map(_.map: n =>
+        div(cls := "too-long", role := "status", Texts.tooLong(n))),
       writeBox,
       button(
         cls := "main",
         tpe := "submit",
         Texts.Send,
-        disabled <-- draft.signal.map(_.isBlank),
+        disabled <-- draft.signal.combineWith(nbrOfTooMany).map((text, tooMany) => text.isBlank || tooMany > 0),
         // Otherwise the keyboard of a phone goes away for each message.
         onMouseDown.preventDefault --> (_ => ()),
       ),
@@ -62,13 +67,17 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
         if firstNr.isDefined && h.firstNr != firstNr then hasMoreAbove = true
         firstNr = h.firstNr
         lastNr = h.lastNr
-      shownRows.foreach(_ => dom.window.requestAnimationFrame(_ => adjust()))
+      shownRows.foreach: _ =>
+        isChanging = true
+        dom.window.requestAnimationFrame(_ => adjust())
+      draft.signal.foreach(BrowserStore.saveDraft(channel, _))
       // The keyboard of a phone, or a longer draft, makes the log lower.
       dom.ResizeObserver((_, _) => adjust()).observe(log.ref),
   )
 
   /** Scrolls after something has been added, so that the member can go on reading. */
   private def adjust(): Unit =
+    isChanging = false
     if isAtBottom.now() then scrollToBottom()
     else if hasMoreAbove then log.ref.scrollTop = log.ref.scrollHeight - distanceToEnd
     hasMoreAbove = false
@@ -88,14 +97,16 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
     placeholder := Texts.WriteMessage,
     aria.label := Texts.WriteMessage,
     dir := "auto",
-    maxLength := Protocol.MaxTextLength,
     controlled(value <-- draft, onInput.mapToValue --> draft),
     // Enter sends, except on a touch screen, where it is a new line and the button sends.
     onKeyDown.filter(e => e.key == "Enter" && !e.shiftKey && !e.isComposing && !isTouchScreen).preventDefault --> (_ => send()),
     inContext: box =>
       draft.signal --> { _ =>
+        // Measuring makes the box low for a moment, which can move the log.
+        val wasAtBottom = isAtBottom.now()
         box.ref.style.height = "auto"
         box.ref.style.height = s"${box.ref.scrollHeight + 2}px"
+        if wasAtBottom then log.ref.scrollTop = log.ref.scrollHeight
       },
   )
 
@@ -103,7 +114,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
 
   private def send(): Unit =
     val text = draft.now().trim
-    if text.nonEmpty then
+    if text.nonEmpty && text.length <= Protocol.MaxTextLength then
       draft.set("")
       isAtBottom.set(true)
       tell(Input.Write(channel, SendId(newId()), text))

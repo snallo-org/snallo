@@ -30,6 +30,9 @@ class SnalloServerSuite extends munit.FunSuite:
         text.clear()
       if isListening then ws.request(1)
       null
+    override def onPing(ws: WebSocket, payload: ByteBuffer): CompletionStage[?] = // the answer is sent by the JDK
+      if isListening then ws.request(1)
+      null
     override def onClose(ws: WebSocket, code: Int, reason: String): CompletionStage[?] = { received.put("closed"); null }
     override def onError(ws: WebSocket, error: Throwable): Unit = received.put("closed")
 
@@ -183,10 +186,8 @@ class SnalloServerSuite extends munit.FunSuite:
     val quick = SnalloServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000))
     withServer(dir, quick): port =>
       val alma = Client(port)
-      val challenge = alma.challenge()
-      val device = TestDevice()
-      alma.isListening = false // after the next answer
-      assert(alma.ask(ToServer.AcceptInvite(code, device.key, device.sign(challenge))).isInstanceOf[ToClient.SignedIn])
+      alma.accept(code, TestDevice())
+      alma.isListening = false // it may still answer one ping
       Thread.sleep(2500)
       alma.isListening = true
       alma.socket.request(1)

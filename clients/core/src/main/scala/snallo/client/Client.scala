@@ -3,7 +3,7 @@ package snallo.client
 import snallo.*
 import snallo.Json.given
 import org.scalajs.dom
-import scala.concurrent.Future
+import scala.concurrent.{Future, Promise}
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.util.{Failure, Success}
@@ -16,6 +16,10 @@ trait DeviceStore:
   def load(): Future[Option[Saved]]
   /** Replaces what was saved before. It is safely saved when the Future is completed. */
   def save(saved: Saved): Future[Unit]
+  /** Messages that have been written but not confirmed, in the order they were written. */
+  def loadUnsent(): Vector[Outgoing]
+  def addUnsent(outgoing: Outgoing): Unit
+  def removeUnsent(sendId: SendId): Unit
 
 /** Performs what the core asks for: network, key and clock. JavaScript has a single thread, so nothing has to be protected.
   *
@@ -30,10 +34,15 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
 
   /** @param code from the link that was opened, if any */
   def start(code: Option[InviteCode]): Unit =
-    store.load().onComplete:
+    // Some web browsers have at times never answered.
+    val tooLate = Promise[Option[Saved]]()
+    js.timers.setTimeout(10_000)(tooLate.tryFailure(Exception("no answer from the storage")))
+    Future.firstCompletedOf(Seq(store.load(), tooLate.future)).onComplete:
       case Success(found) =>
         saved = found
-        receive(Input.Started(found.map(_.access), code))
+        val unsent = store.loadUnsent()
+        state = state.copy(outbox = unsent)
+        receive(Input.Started(found.map(_.access), code, unsent))
         js.timers.setInterval(1000)(receive(Input.Tick))
       case Failure(e) => // for example a private window in some web browsers
         report("The key could not be read", e)
@@ -42,6 +51,9 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
   def receive(input: Input): Unit =
     val (next, effects) = ClientCore.receive(state, input, now = js.Date.now().toLong)
     val isChanged = next != state
+    val (before, after) = (state.outbox.map(_.sendId).toSet, next.outbox.map(_.sendId).toSet)
+    next.outbox.filterNot(o => before(o.sendId)).foreach(store.addUnsent)
+    (before -- after).foreach(store.removeUnsent)
     state = next
     if isChanged then onChange(state)
     effects.foreach(perform)
@@ -55,14 +67,17 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
 
     case Effect.Sign(challenge) =>
       for Saved(key, _) <- saved do
-        key.sign(Protocol.textToSign(challenge)).onComplete:
+        Future.unit.flatMap(_ => key.sign(Protocol.textToSign(challenge))).onComplete:
           case Success(signature) => receive(Input.Signed(challenge, key.publicKey, signature))
-          case Failure(e)         => report("Could not sign", e) // the core gives up waiting, and tries again
+          case Failure(e)         => 
+            report("Could not sign", e)
+            receive(Input.CannotSign)
 
     case Effect.CreateKey(code) =>
       store.load().flatMap: found =>
-        // Another tab may have joined in the meantime. Its key must not be replaced.
-        if found.map(_.access) != saved.map(_.access) then
+        // Another tab may have joined in the meantime, or be about to with the same link. Its key must not be replaced.
+        val isInUse = found.exists(f => f.access.device.isDefined || f.access.code == code)
+        if isInUse && found.map(_.access) != saved.map(_.access) then
           saved = found
           Future.successful(Input.Started(found.map(_.access), Some(code)))
         else

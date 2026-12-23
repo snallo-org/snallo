@@ -15,6 +15,7 @@ case class ClientState(
   channels: Vector[Channel] = Vector.empty,
   histories: Map[ChannelId, History] = Map.empty,
   outbox: Vector[Outgoing] = Vector.empty,
+  isInviting: Boolean = false, // waiting for the server to create an invitation
   invitation: Option[Invitation] = None,
   notice: Option[Notice] = None,
 ):
@@ -60,3 +61,5 @@ case class Invitation(name: String, code: InviteCode)
 enum Notice:
   case LinkNotUsed
   case NotDone(reason: Reason)
+  /** The connection was lost before the server answered a request for an invitation. */
+  case NoAnswer

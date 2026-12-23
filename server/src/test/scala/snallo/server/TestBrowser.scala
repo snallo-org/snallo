@@ -75,8 +75,13 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
     def command(method: String)(parameters: (String, ujson.Value)*): ujson.Value =
       TestBrowser.this.command(method, Some(session))(parameters*)
 
-    def go(url: String): Unit = command("Page.navigate")("url" -> url)
-    def reload(): Unit = command("Page.reload")()
+    /** Return when the old page is gone, so that a test does not look at it by mistake. */
+    def go(url: String): Unit = replacePage(command("Page.navigate")("url" -> url))
+    def reload(): Unit = replacePage(command("Page.reload")())
+    private def replacePage(action: => Unit): Unit =
+      eval("window.isOldPage = true")
+      action
+      waitFor("!window.isOldPage && document.readyState == 'complete'")
 
     def resize(width: Int, height: Int, isPhone: Boolean = false): Unit =
       command("Emulation.setDeviceMetricsOverride")(
@@ -86,9 +91,6 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
     def setDark(isDark: Boolean): Unit = command("Emulation.setEmulatedMedia")(
       "features" -> ujson.Arr(ujson.Obj("name" -> "prefers-color-scheme", "value" -> (if isDark then "dark" else "light"))))
 
-    def setOffline(isOffline: Boolean): Unit = command("Network.emulateNetworkConditions")(
-      "offline" -> isOffline, "latency" -> 0, "downloadThroughput" -> -1, "uploadThroughput" -> -1)
-
     /** The value of an expression in JavaScript. */
     def eval(js: String): ujson.Value =
       val answer = command("Runtime.evaluate")("expression" -> js, "returnByValue" -> true, "awaitPromise" -> true).obj
@@ -97,7 +99,9 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
 
     def isTrue(js: String): Boolean = eval(js) == ujson.True
     def waitFor(js: String): Unit =
-      try TestBrowser.waitUntil(js)(isTrue(js))
+      // While a page is being replaced there may be nothing to ask.
+      def isTrueNow = try isTrue(s"!!($js)") catch case _: munit.FailExceptionLike[?] => false
+      try TestBrowser.waitUntil(js)(isTrueNow)
       catch case e: munit.FailExceptionLike[?] => fail(s"${e.getMessage}. The page says: ${pageText}")
 
     def pageText: String = eval("document.body.innerText").str

@@ -27,6 +27,13 @@ class WebClientLayoutSuite extends BrowserSuite:
     alma.waitFor("document.querySelectorAll('.message').length == 50")
     TestBrowser.waitUntil("the log is at the end")(distance < 2)
 
+    alma.click("textarea")
+    for word <- 1 to 40 do alma.command("Input.insertText")("text" -> s"word $word ") // the box grows line by line
+    alma.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    assert(distance < 2, s"the log is $distance from the end while writing")
+    assert(alma.isTrue("!document.querySelector('.newer')"))
+    alma.eval("(() => { const t = document.querySelector('textarea'); t.select(); document.execCommand('delete') })()")
+
     alma.eval("document.querySelector('.log').scrollTop = 0")
     TestBrowser.waitUntil("the page has noticed")(distance > 500)
     val topBefore = alma.eval("[...document.querySelectorAll('.message')].find(e => e.textContent.includes('nr 81')).getBoundingClientRect().y").num

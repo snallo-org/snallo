@@ -81,7 +81,7 @@ class View(state: Signal[ClientState], tell: Input => Unit):
     )
 
   private def membersPanel: HtmlElement =
-    val isOnline = state.map(_.isOnline).distinct
+    val canInvite = state.map(s => s.isOnline && !s.isInviting).distinct
     val shown = state.map(s => (s.members.sortBy(_.name.toLowerCase), s.me, s.isAdmin)).distinct
     val name = Var("")
     asideTag(
@@ -96,7 +96,7 @@ class View(state: Signal[ClientState], tell: Input => Unit):
               Option.when(isMe || isAdmin)(button(
                 tpe := "button", Texts.AddDevice,
                 aria.label := s"${Texts.AddDevice}: ${member.name}",
-                disabled <-- isOnline.map(!_),
+                disabled <-- canInvite.map(!_),
                 onClick --> (_ => tell(Input.InviteDevice(member.id))),
               )),
             )
@@ -113,7 +113,7 @@ class View(state: Signal[ClientState], tell: Input => Unit):
           ),
           button(
             tpe := "submit", Texts.CreateLink,
-            disabled <-- name.signal.combineWith(isOnline).map((n, online) => !online || !Validate.isNameOk(n.trim)),
+            disabled <-- name.signal.combineWith(canInvite).map((n, can) => !can || !Validate.isNameOk(n.trim)),
           ),
           onSubmit.preventDefault --> { _ =>
             tell(Input.Invite(name.now().trim))

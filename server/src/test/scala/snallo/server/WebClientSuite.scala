@@ -103,3 +103,30 @@ class WebClientSuite extends BrowserSuite:
     phone.command("Input.insertText")("text" -> "två")
     assertEquals(phone.eval("document.querySelector('textarea').value").str, "ett\ntvå")
     assertEquals(texts(phone), Seq("en\ntvå"))
+
+  browserTest("sendAgainOnce: what is written without a connection is still there when the page is loaded again"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newDevice(390, 844, isPhone = true), link)
+    server.stop()
+    alma.waitForText("Not connected")
+    say(alma, "ett")
+    say(alma, "två")
+    alma.write("textarea", "ett utkast")
+    alma.waitFor("document.querySelectorAll('.message.waiting').length == 2")
+    server.start()
+    alma.reload()
+    waitForTexts(alma, "ett", "två")
+    assertEquals(alma.eval("document.querySelector('textarea').value").str, "ett utkast")
+    assertEquals(alma.eval("Object.keys(localStorage).filter(k => k.includes('unsent')).length").num, 0.0)
+
+  browserTest("familyChannel: a text that is too long is not cut off, and cannot be sent"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newDevice(390, 844), link)
+    alma.write("textarea", "x" * 4010)
+    alma.waitForText("10 characters too long")
+    assert(alma.isTrue("document.querySelector('.write button[type=submit]').disabled"))
+    alma.savePicture("too-long")

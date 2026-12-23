@@ -47,8 +47,10 @@ object Texts:
   def notice(notice: Notice): String = notice match
     case Notice.LinkNotUsed => "You are already a member on this device, so the link was not used. It still works for the person it is meant for."
     case Notice.NotDone(Reason.NotAllowed) => "You are not allowed to do that."
+    case Notice.NoAnswer                   => "The connection was lost before the link was ready. Try again when you are connected."
     case Notice.NotDone(_)                 => "That did not work."
 
+  def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters characters too long"
   val Earlier      = "Show earlier messages"
   val NoMessages   = "No messages yet. Write the first one!"
   val NewMessages  = "New messages ↓"

@@ -148,8 +148,8 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = online(lastNr = 10)
     f.receive(Input.Closed)
     f.after(1000)
-    assertEquals(f.sent(f.signIn()), Vector(ToServer.ReadAfter(family.id, EntryNr(10), 200)))
-    assertEquals(f.sent(f.hear(entries(11 to 210, 300))), Vector(ToServer.ReadAfter(family.id, EntryNr(210), 200)))
+    assertEquals(f.sent(f.signIn()), Vector(ToServer.ReadAfter(family.id, EntryNr(10), PageSize)))
+    assertEquals(f.sent(f.hear(entries(11 to 210, 300))), Vector(ToServer.ReadAfter(family.id, EntryNr(210), PageSize)))
     assertEquals(f.sent(f.hear(entries(Seq(301), 301))), Vector.empty) // new, and leaves a gap: it has already asked
     assertEquals(f.sent(f.hear(entries(211 to 301, 301))), Vector.empty)
     assertEquals(f.nrs, (1L to 301L).toVector)
@@ -182,12 +182,61 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(delays, Vector(1L, 2L, 4L, 8L, 16L, 30L, 30L))
     assertEquals(f.receive(Input.WokeUp), Vector(Effect.Connect))
     f.signIn()
+    f.hear(entries(Seq.empty, 0))
     f.receive(Input.Closed)
     assertEquals(f.after(1000), Vector(Effect.Connect))
 
+  test("a slow network gets more time after each failed attempt, also when it is the history that is slow"):
+    val f = online()
+    f.receive(Input.Closed)
+    f.after(1000)
+    f.signIn() // but the answer about the history does not come
+    assertEquals(f.after(AnswerTimeout * 2), Vector.empty)
+    assertEquals(f.after(1), Vector(Effect.Disconnect))
+    f.after(30_000)
+    f.signIn()
+    assertEquals(f.after(AnswerTimeout * 3), Vector.empty)
+    assertEquals(f.after(1), Vector(Effect.Disconnect))
+
+  test("an attempt that was going on when the device fell asleep is started over when it wakes up"):
+    val f = online()
+    f.receive(Input.Closed)
+    f.after(1000)
+    assertEquals(f.receive(Input.WokeUp), Vector.empty) // it has just started
+    f.now += 60_000
+    assertEquals(f.receive(Input.WokeUp), Vector(Effect.Disconnect, Effect.Connect))
+    assertEquals(f.after(1000), Vector.empty)
+
+  test("sendAgainSafely: what was not sent before the page was closed is sent the next time, but not as another member"):
+    val unsent = Vector(Outgoing(family.id, SendId("1"), Content.Plain("hi")))
+    val f = Fixture()
+    f.receive(Input.Started(Some(saved), None, unsent))
+    assertEquals(f.sent(f.signIn()).collect { case ToServer.Post(_, id, _) => id.value }, Vector("1"))
+    val other = Fixture()
+    other.receive(Input.Started(None, Some(code), unsent))
+    other.receive(Input.KeySaved(code))
+    assertEquals(other.state.outbox, Vector.empty)
+
+  test("inviteLink: a member is told if the connection is lost before the invitation has come"):
+    val f = online()
+    f.receive(Input.Invite("Cai"))
+    assertEquals(f.receive(Input.Invite("Cai")), Vector.empty) // one at a time
+    f.receive(Input.Closed)
+    assertEquals(f.state.notice, Some(Notice.NoAnswer))
+    assert(!f.state.isInviting)
+
+  test("deviceKey: if the key on the device does not work, a new link can be used"):
+    for (link, expected) <- Seq(Some(otherCode) -> Access.Invited(otherCode), None -> Access.Refused(Reason.BadSignature)) do
+      val f = Fixture()
+      f.receive(Input.Started(Some(saved), link))
+      f.receive(Input.Opened)
+      f.hear(ToClient.Welcome(Protocol.Version, challenge))
+      f.receive(Input.CannotSign)
+      assertEquals(f.state.access, expected)
+
   test("a connection that does not answer is replaced, wherever it stops"):
     def isReplaced(f: Fixture) =
-      assertEquals(f.after(AnswerTimeout), Vector.empty)
+      assertEquals(f.after(AnswerTimeout * (1 + f.state.nbrOfFailedAttempts.min(3))), Vector.empty)
       assertEquals(f.after(1), Vector(Effect.Disconnect))
       assertEquals(f.after(30_000), Vector(Effect.Connect))
     val f = Fixture()
@@ -205,7 +254,7 @@ class ClientCoreSuite extends munit.FunSuite:
 
   test("a quiet connection is checked, and one that has been asleep for long is replaced at once"):
     val f = online(lastNr = 3)
-    val question = Vector(Effect.Send(ToServer.ReadAfter(family.id, EntryNr(3), 200)))
+    val question = Vector(Effect.Send(ToServer.ReadAfter(family.id, EntryNr(3), PageSize)))
     assertEquals(f.after(QuietTime), Vector.empty)
     assertEquals(f.after(1), question)
     f.hear(entries(Seq.empty, 3))

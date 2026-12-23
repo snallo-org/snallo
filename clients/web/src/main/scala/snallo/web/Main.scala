@@ -4,6 +4,7 @@ import snallo.InviteCode
 import snallo.client.{Client, ClientState, Input}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
+import scala.scalajs.js
 
 /** Connects the client to the web browser. */
 object Main:
@@ -23,7 +24,21 @@ object Main:
     // A link that is opened in a tab that already shows snallo does not load the page again by itself.
     dom.window.addEventListener("hashchange", (_: dom.Event) => if inviteCode.isDefined then dom.window.location.reload())
 
+    followKeyboard()
     client.start(inviteCode)
+
+  /** On an iPhone the keyboard covers the page instead of making it lower, so the page has to be told how much is visible. */
+  private def followKeyboard(): Unit =
+    val visible = dom.window.asInstanceOf[js.Dynamic].visualViewport
+    if !js.isUndefined(visible) then
+      val update: js.Function1[js.Any, Unit] = _ =>
+        val isZoomed = (visible.scale.asInstanceOf[Double] - 1).abs > 0.01
+        val style = dom.document.documentElement.asInstanceOf[js.Dynamic].style
+        if isZoomed then style.removeProperty("--visible-height")
+        else
+          style.setProperty("--visible-height", s"${visible.height}px")
+          dom.window.scrollTo(0, 0)
+      visible.addEventListener("resize", update)
 
   private def webSocketAddress: String =
     val location = dom.window.location
