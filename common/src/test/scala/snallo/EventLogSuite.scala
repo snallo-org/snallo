@@ -1,6 +1,6 @@
 package snallo
 
-class ChannelLogSuite extends munit.FunSuite:
+class EventLogSuite extends munit.FunSuite:
 
   private val alma = MemberId("m1")
   private val bo   = MemberId("m2")
@@ -10,14 +10,14 @@ class ChannelLogSuite extends munit.FunSuite:
 
   private val log =
     Seq(posted(alma, "a1", "one"), posted(bo, "b1", "two"), posted(alma, "a2", "three"))
-      .foldLeft(ChannelLog())((log, event) => log.add(event)._1)
+      .foldLeft(EventLog())((log, event) => log.add(event)._1)
 
   private def nrs(entries: Vector[Entry]): Vector[Long] = entries.map(_.nr.value)
 
   test("familyChannel: entries are numbered from 1 in the order they are added"):
     assertEquals(log.entries.map(_.nr), Vector(1L, 2L, 3L).map(EntryNr(_)))
     assertEquals(log.lastNr, EntryNr(3))
-    assertEquals(ChannelLog().lastNr, EntryNr(0))
+    assertEquals(EventLog().lastNr, EntryNr(0))
 
   test("savedHistory: a client gets what it has missed, and nothing more"):
     assertEquals(nrs(log.after(EntryNr(1), 10)), Vector(2L, 3L))
@@ -46,7 +46,7 @@ class ChannelLogSuite extends munit.FunSuite:
       assertEquals(log.latest(n) ++ log.after(EntryNr(0), n) ++ log.before(EntryNr(3), n), Vector.empty)
 
   test("savedHistory: a client never gets more than the server allows"):
-    val long = (1 to Protocol.MaxNbrOfItems + 50).foldLeft(ChannelLog())((log, i) => log.add(posted(bo, s"b$i", "x"))._1)
+    val long = (1 to Protocol.MaxNbrOfItems + 50).foldLeft(EventLog())((log, i) => log.add(posted(bo, s"b$i", "x"))._1)
     assertEquals(long.latest(Int.MaxValue).size, Protocol.MaxNbrOfItems)
     assertEquals(long.after(EntryNr(0), Int.MaxValue).size, Protocol.MaxNbrOfItems)
     assertEquals(long.before(long.lastNr, Int.MaxValue).size, Protocol.MaxNbrOfItems)

@@ -1,14 +1,14 @@
 package snallo
 
 /** Everything that has happened in a channel, oldest first. The numbers of the entries are 1, 2, 3 and so on. */
-case class ChannelLog(entries: Vector[Entry] = Vector.empty):
+case class EventLog(entries: Vector[Entry] = Vector.empty):
 
   def lastNr: EntryNr = EntryNr(entries.size)
 
   /** The log with one more event, and the new entry. */
-  def add(event: Event): (ChannelLog, Entry) =
+  def add(event: Event): (EventLog, Entry) =
     val entry = Entry(EntryNr(entries.size + 1), event)
-    (ChannelLog(entries :+ entry), entry)
+    (EventLog(entries :+ entry), entry)
 
   /** The newest entries. */
   def latest(maxNbrOfItems: Int): Vector[Entry] =
