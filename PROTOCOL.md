@@ -2,7 +2,7 @@
 
 **Status: version 1, first draft (2026-12-23).** It may change without a new version number until alpha is released. The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
-[`Model.scala`](common/src/main/scala/snallo/Model.scala). There is no client yet.
+[`model.scala`](common/src/main/scala/snallo/model.scala). There is no client yet.
 
 This is how a snallo client talks to the server. The requirements are in
 [snallo-reqt](https://github.com/snallo-org/snallo-reqt).

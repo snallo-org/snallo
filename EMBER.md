@@ -8,7 +8,7 @@ someone has committed since; read `git log` too.
 ## Read
 
 1. [AGENTS.md](AGENTS.md): rules, arrangement of the code, and pitfalls.
-2. [PROTOCOL.md](PROTOCOL.md), then `common/src/main/scala/snallo/Protocol.scala` and `Model.scala`.
+2. [PROTOCOL.md](PROTOCOL.md), then `common/src/main/scala/snallo/Protocol.scala` and `model.scala`.
 3. `server/src/main/scala/snallo/server/Core.scala`: the rules of the server.
 4. The [roadmap](https://github.com/snallo-org/snallo-reqt/blob/main/prd/ROADMAP.md) in snallo-reqt: what alpha is.
 
