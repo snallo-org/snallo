@@ -7,14 +7,19 @@ object Protocol:
   val MaxTextLength = 4000
   val MaxNameLength = 40
 
+  /** The server never sends more entries than this at a time, even if a client asks for more. */
+  val MaxNbrOfItems = 200
+
 /** From a client to the server. */
 enum ToServer:
   case Hello(version: Int)
   case AcceptInvite(code: InviteCode, key: PublicKey, signature: Signature)
   case SignIn(device: DeviceId, signature: Signature)
   case Invite(name: String)
-  case Say(channel: ChannelId, sendId: SendId, content: Content)
-  case ReadAfter(channel: ChannelId, nr: EntryNr)
+  case Post(channel: ChannelId, sendId: SendId, content: Content)
+  case ReadLatest(channel: ChannelId, maxNbrOfItems: Int)
+  case ReadAfter(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)
+  case ReadBefore(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)
 
 /** From the server to a client. */
 enum ToClient:
@@ -22,8 +27,8 @@ enum ToClient:
   case SignedIn(member: MemberId, device: DeviceId, members: Seq[Member], channels: Seq[Channel])
   case MemberJoined(member: Member)
   case Invited(name: String, code: InviteCode)
-  case Entries(channel: ChannelId, entries: Seq[Entry])
-  case Refused(reason: Reason)
+  case Entries(channel: ChannelId, entries: Seq[Entry], lastNr: EntryNr)
+  case Failed(reason: Reason, sendId: Option[SendId])
 
 enum Reason:
   case WrongVersion, BadInvite, UnknownDevice, BadSignature, NotSignedIn, NotAllowed, UnknownChannel, BadMessage

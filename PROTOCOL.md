@@ -12,7 +12,7 @@ This is how a snallo client talks to the server. The requirements are in
 - The client opens a WebSocket to `wss://app.snallo.org/ws`.
 - Every message is one text frame with one JSON object. The field `type` says which message it is.
 - Unknown fields are ignored. A client ignores a message with an unknown `type`. The server answers it with
-  `Refused`.
+  `Failed`.
 
 ## Client to server (`ToServer`)
 
@@ -22,16 +22,20 @@ This is how a snallo client talks to the server. The requirements are in
 | `AcceptInvite` | `code`, `key`, `signature` | Join with an invitation and the public key of a new device. |
 | `SignIn` | `device`, `signature` | Sign in with a device that has already joined. |
 | `Invite` | `name` | Create an invitation for a person. |
-| `Say` | `channel`, `sendId`, `content` | Post a message. The same `sendId` again gives no duplicate. |
-| `ReadAfter` | `channel`, `nr` | Ask for all entries after number `nr`. 0 gives everything. |
+| `Post` | `channel`, `sendId`, `content` | Post a message. The same `sendId` again gives no duplicate. |
+| `ReadLatest` | `channel`, `maxNbrOfItems` | Ask for the newest entries. |
+| `ReadAfter` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
+| `ReadBefore` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly before number `nr`, to scroll back. |
 
 ```json
 {"type":"Hello","version":1}
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B"}
 {"type":"SignIn","device":"d1","signature":"q80B"}
 {"type":"Invite","name":"Alma"}
-{"type":"Say","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
-{"type":"ReadAfter","channel":"c1","nr":41}
+{"type":"Post","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
+{"type":"ReadLatest","channel":"c1","maxNbrOfItems":50}
+{"type":"ReadAfter","channel":"c1","nr":41,"maxNbrOfItems":50}
+{"type":"ReadBefore","channel":"c1","nr":41,"maxNbrOfItems":50}
 ```
 
 ## Server to client (`ToClient`)
@@ -42,16 +46,17 @@ This is how a snallo client talks to the server. The requirements are in
 | `SignedIn` | `member`, `device`, `members`, `channels` | The device is accepted. Who you are, who the members are, and the channels. |
 | `MemberJoined` | `member` | A new member has joined. |
 | `Invited` | `name`, `code` | Answer to `Invite`. |
-| `Entries` | `channel`, `entries` | New entries, or the answer to `ReadAfter`. |
-| `Refused` | `reason` | The last message was not accepted. |
+| `Entries` | `channel`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the channel. |
+| `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Post`, and is otherwise null. |
 
 ```json
 {"type":"Welcome","version":1,"challenge":"9fQz"}
 {"type":"SignedIn","member":"m1","device":"d1","members":[{"id":"m1","name":"Alma","invitedBy":null}],"channels":[{"id":"c1","name":"family"}]}
 {"type":"MemberJoined","member":{"id":"m2","name":"Bo","invitedBy":"m1"}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
-{"type":"Entries","channel":"c1","entries":[{"nr":42,"event":{"type":"Posted","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}]}
-{"type":"Refused","reason":"BadInvite"}
+{"type":"Entries","channel":"c1","entries":[{"nr":42,"event":{"type":"Posted","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
+{"type":"Failed","reason":"BadInvite","sendId":null}
+{"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
 ```
 
 ## Signing in
@@ -69,9 +74,11 @@ load the page, so it does not end up in log files.
 
 ## Coming back after a break
 
-Entries in a channel are numbered 1, 2, 3 and so on. A client remembers the last number it has seen, and sends
-`ReadAfter` with that number when it is connected again. If it is unsure whether a message was sent, it sends it again
-with the same `sendId`.
+Entries in a channel are numbered 1, 2, 3 and so on. A new client sends `ReadLatest`. After that it remembers the last
+number it has seen, and sends `ReadAfter` with that number when it is connected again. While the last number it gets is
+lower than `lastNr` there is more to read. The server never sends more than 200 entries at a time.
+
+If a client is unsure whether a message was sent, it sends it again with the same `sendId`.
 
 ## Changing the protocol
 
@@ -83,4 +90,4 @@ with the same `sendId`.
 ## Open questions
 
 - How does a member add a second device, or replace a lost one?
-- How large may a history be before it has to be sent in parts?
+- Who may see who has invited whom? In version 1 all members can.

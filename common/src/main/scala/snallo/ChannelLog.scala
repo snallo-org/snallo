@@ -10,9 +10,21 @@ case class ChannelLog(entries: Vector[Entry] = Vector.empty):
     val entry = Entry(EntryNr(entries.size + 1), event)
     (ChannelLog(entries :+ entry), entry)
 
-  /** What a client that has seen entries up to and including `nr` has missed. */
-  def after(nr: EntryNr): Vector[Entry] =
-    entries.drop(nr.value.max(0).min(entries.size).toInt)
+  /** The newest entries. */
+  def latest(maxNbrOfItems: Int): Vector[Entry] =
+    entries.takeRight(limited(maxNbrOfItems))
+
+  /** The entries that follow directly after `nr`: what a client has missed if `nr` is the last it has seen. */
+  def after(nr: EntryNr, maxNbrOfItems: Int): Vector[Entry] =
+    entries.drop(position(nr.value)).take(limited(maxNbrOfItems))
+
+  /** The entries that come directly before `nr`, for scrolling back. */
+  def before(nr: EntryNr, maxNbrOfItems: Int): Vector[Entry] =
+    entries.take(position(nr.value.max(1) - 1)).takeRight(limited(maxNbrOfItems))
+
+  private def position(nr: Long): Int = nr.max(0).min(entries.size).toInt
+
+  private def limited(maxNbrOfItems: Int): Int = maxNbrOfItems.max(0).min(Protocol.MaxNbrOfItems)
 
   /** The entry where this member already has posted with this `sendId`, if any. */
   def findPosted(by: MemberId, sendId: SendId): Option[Entry] =
