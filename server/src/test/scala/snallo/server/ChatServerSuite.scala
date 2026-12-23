@@ -223,3 +223,41 @@ class ChatServerSuite extends munit.FunSuite:
       assertEquals(after.member, before.member)
       assertEquals(after.members, before.members)
       assertNotEquals(after.device, before.device)
+
+  directories.test("createAndRead: messages can be read as the latest, after and before a number"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir): port =>
+      val alma = Client(port)
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 10))), Seq())
+      for i <- 1 to 5 do assertEquals(texts(alma.ask(post(family, s"$i", s"nr $i"))), Seq(s"nr $i"))
+      assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 2))), Seq("nr 4", "nr 5"))
+      assertEquals(texts(alma.ask(ToServer.ReadAfter(family, EntryNr(1), 2))), Seq("nr 2", "nr 3"))
+      assertEquals(texts(alma.ask(ToServer.ReadBefore(family, EntryNr(4), 2))), Seq("nr 2", "nr 3"))
+      assertEquals(texts(alma.ask(ToServer.ReadBefore(family, EntryNr(1), 2))), Seq())
+
+  directories.test("sendAgainOnce: a message that is sent twice is saved once, also after a restart in between"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val phone = TestDevice()
+    val (family, device) = withServer(dir): port =>
+      val alma = Client(port)
+      val in = alma.accept(code, phone)
+      alma.ask(post(in.channels.head.id, "1", "Hej!"))
+      (in.channels.head.id, in.device)
+    withServer(dir): port =>
+      val alma = Client(port)
+      alma.signIn(device, phone)
+      assertEquals(texts(alma.ask(post(family, "1", "Hej!"))), Seq("Hej!"))
+      assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 10))), Seq("Hej!"))
+
+  directories.test("addOwnDevice: a member adds a tablet, and both devices get new messages"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir): port =>
+      val (phone, tablet) = (Client(port), Client(port))
+      val in = phone.accept(code, TestDevice())
+      val tabletCode = phone.ask(ToServer.InviteDevice(in.member)) match
+        case ToClient.Invited("Alma", code) => code
+        case other => fail(s"unexpected: $other")
+      assertEquals(tablet.accept(tabletCode, TestDevice()).member, in.member)
+      tablet.send(post(in.channels.head.id, "1", "from the tablet"))
+      for client <- Seq(phone, tablet) do assertEquals(texts(client.next()), Seq("from the tablet"))

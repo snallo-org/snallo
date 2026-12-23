@@ -79,3 +79,12 @@ class StoreSuite extends munit.FunSuite:
 
   dirs.test("the files can only be read by the user who runs the server"): dir =>
     withStore(dir)(_ => assertEquals(PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)), "rwx------"))
+
+  dirs.test("savedHistory: what is already in a file is never changed when more is added"): dir =>
+    val file = dir.resolve("channel-c1.jsonl")
+    for nr <- 1 to 5 do
+      val before = if Files.exists(file) then Files.readString(file) else ""
+      withStore(dir): store => // opened again each time, as after a restart
+        store.readAll[Entry]("channel-c1")
+        store.append("channel-c1", entry(nr))
+      assertEquals(Files.readString(file), before + Json.encode(entry(nr)) + "\n")
