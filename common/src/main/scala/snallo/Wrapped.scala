@@ -23,7 +23,9 @@ type InviteCode = InviteCode.Type
 object PublicKey extends Wrapped[String]
 type PublicKey = PublicKey.Type
 
-/** Random text that a device signs to show that it has its key. */
+/** Random text that a device signs to show that it has its key. It is new for each connection,
+  * so that a copy of an old signature cannot be used to sign in.
+  */
 object Challenge extends Wrapped[String]
 type Challenge = Challenge.Type
 

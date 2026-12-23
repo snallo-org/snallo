@@ -61,6 +61,17 @@ This is how a snallo client talks to the server. The requirements are in
 
 ## Signing in
 
+A device proves that it has its private key without showing it. This is called **challenge–response**: the server sends
+a random text, the *challenge*, and the device answers with a signature of it. The server checks the signature with the
+public key, which it got when the device joined.
+
+- The server stores only the public key of a device. Someone who gets hold of it still cannot sign in, which would have
+  been a risk with a password.
+- The challenge is new for each connection. Otherwise, someone who had copied an old signature could send it again and
+  be let in.
+
+Step by step:
+
 1. The client sends `Hello`, and the server answers `Welcome` with a challenge.
 2. The client signs the text `snallo-1:` followed by the challenge, with the private key of the device. The private
    key never leaves the device.
