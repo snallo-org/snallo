@@ -24,6 +24,7 @@ case class Registry(
   members: Map[MemberId, Member] = Map.empty,
   devices: Map[DeviceId, Device] = Map.empty,
   openInvites: Map[String, InviteFor] = Map.empty,
+  usedInvites: Map[String, DeviceId] = Map.empty,
   channels: Map[ChannelId, Channel] = Map.empty,
 ):
   import Change.*
@@ -38,9 +39,18 @@ case class Registry(
         members = members + (member.id -> member),
         devices = devices + (device.id -> device),
         openInvites = openInvites - codeHash,
+        usedInvites = usedInvites + (codeHash -> device.id),
       )
     case DeviceJoined(codeHash, device, _) =>
-      copy(devices = devices + (device.id -> device), openInvites = openInvites - codeHash)
+      copy(
+        devices = devices + (device.id -> device),
+        openInvites = openInvites - codeHash,
+        usedInvites = usedInvites + (codeHash -> device.id),
+      )
+
+  /** The device that joined with this invitation, if it has this key. */
+  def joinedWith(codeHash: String, key: PublicKey): Option[Device] =
+    usedInvites.get(codeHash).flatMap(devices.get).filter(_.key == key)
 
   /** In alpha, an admin is a member who was invited by someone running a command on the server. */
   def isAdmin(member: MemberId): Boolean = members.get(member).exists(_.invitedBy.isEmpty)

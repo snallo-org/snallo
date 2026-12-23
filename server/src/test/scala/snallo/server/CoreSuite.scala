@@ -97,6 +97,21 @@ class CoreSuite extends munit.FunSuite:
       isFailed(f.answers(c, ToServer.AcceptInvite(bad, d.key, d.sign(f.challenge(c)))), BadInvite)
     assertEquals(f.state.registry.members.size, 1)
 
+  test("inviteLink: a device that never got the answer can use its link again, but no other device can"):
+    val f = Fixture()
+    val phone = TestDevice()
+    val code = f.invite(InviteFor.NewMember("Alma", None))
+    val (first, before) = f.accept(code, phone)
+    f.disconnect(first)
+    val savedBefore = f.saved
+    val (_, after) = f.accept(code, phone)
+    assertEquals(after, before)
+    assertEquals(f.saved, savedBefore)
+    assertEquals(f.restored, f.state.registry)
+    val c = f.connect()
+    // Someone else who knows both the code and the public key of the phone, but not the private key.
+    isFailed(f.answers(c, ToServer.AcceptInvite(code, phone.key, TestDevice().sign(f.challenge(c)))), BadSignature)
+
   test("inviteLink: a failed signature does not use up the invitation"):
     val f = Fixture()
     val code = f.invite(InviteFor.NewMember("Alma", None))

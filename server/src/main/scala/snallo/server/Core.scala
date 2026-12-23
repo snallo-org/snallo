@@ -67,11 +67,16 @@ class Core(env: Env):
 
       case (AcceptInvite(code, key, signature), Some(challenge)) =>
         val codeHash = env.hash(code)
-        orFailed(used, from):
-          for
-            inviteFor <- state.registry.openInvites.get(codeHash).toRight(BadInvite)
-            _         <- check(env.isSigned(challenge, key, signature), BadSignature)
-          yield join(used, from, codeHash, inviteFor, key)
+        state.registry.joinedWith(codeHash, key) match
+          case Some(device) => // sent again by a device that never got the answer
+            orFailed(used, from):
+              for _ <- check(env.isSigned(challenge, key, signature), BadSignature) yield signedIn(used, from, device)
+          case None =>
+            orFailed(used, from):
+              for
+                inviteFor <- state.registry.openInvites.get(codeHash).toRight(BadInvite)
+                _         <- check(env.isSigned(challenge, key, signature), BadSignature)
+              yield join(used, from, codeHash, inviteFor, key)
 
       case (SignIn(id, signature), Some(challenge)) =>
         orFailed(used, from):

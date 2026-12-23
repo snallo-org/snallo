@@ -2,7 +2,7 @@
 
 **Status: version 1, first draft (2026-12-23).** It may change without a new version number until alpha is released. The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
-[`model.scala`](common/src/main/scala/snallo/model.scala). There is no client yet.
+[`model.scala`](common/src/main/scala/snallo/model.scala).
 
 This is how a snallo client talks to the server. The requirements are in
 [snallo-reqt](https://github.com/snallo-org/snallo-reqt).
@@ -84,6 +84,10 @@ A challenge can be used once. After a failed attempt the client sends `Hello` ag
 
 The signature is ECDSA with the curve P-256 and SHA-256, which both web browsers and the JVM have built in. In Web Crypto
 terms, `key` is the public key exported as `spki`, and `signature` is what `sign` returns. Both are written in Base64.
+
+If the connection is lost before the answer to `AcceptInvite` arrives, the client cannot know if it has joined. It then
+sends `AcceptInvite` again with the same code and the same key. If that device has already joined it is signed in, and
+nothing else happens. For all other keys the code is used up.
 
 The code of an invitation is placed after `#` in the link. Browsers do not send that part to the server when they
 load the page, so it does not end up in log files.
