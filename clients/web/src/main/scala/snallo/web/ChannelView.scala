@@ -1,0 +1,142 @@
+package snallo.web
+
+import snallo.*
+import snallo.client.{ClientState, Input}
+import com.raquo.laminar.api.L.{Input as _, *}
+import org.scalajs.dom
+import scala.scalajs.js
+
+/** The messages of a channel, and the box to write in. */
+class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input => Unit):
+  private val shownRows = state.map(Row.all(_, channel)).distinct
+  private val history = state.map(_.history(channel)).distinct
+  private val draft = Var("")
+
+  /** True as long as the member has not scrolled up. New messages are then scrolled into view. */
+  private val isAtBottom = Var(true)
+  private val lastSeen = Var(0L)
+  private val hasNewer = history.combineWith(isAtBottom.signal, lastSeen.signal).map: (h, atBottom, seen) =>
+    !atBottom && h.lastNr.exists(_.value > seen)
+
+  private var firstNr = Option.empty[EntryNr]
+  private var lastNr = Option.empty[EntryNr]
+  private var hasMoreAbove = false
+  /** From the top of what is visible to the end. It is kept when earlier messages are added above. */
+  private var distanceToEnd = 0.0
+
+  private val log = div(
+    cls := "log",
+    role := "log",
+    tabIndex := 0,
+    child.maybe <-- history.map(_.hasEarlier).distinct.map(Option.when(_)(
+      button(cls := "earlier", tpe := "button", Texts.Earlier, onClick --> (_ => tell(Input.ReadEarlier(channel))))
+    )),
+    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(channel) && Row.all(s, channel).isEmpty).distinct
+      .map(Option.when(_)(p(cls := "empty muted", Texts.NoMessages))),
+    children <-- shownRows.split(_.key)((_, first, row) => showRow(first, row)),
+    onScroll --> (_ => scrolled()),
+  )
+
+  val element: HtmlElement = sectionTag(
+    cls := "chat",
+    log,
+    form(
+      cls := "write",
+      child.maybe <-- hasNewer.distinct.map(Option.when(_)(
+        button(cls := "newer main", tpe := "button", Texts.NewMessages, onClick --> (_ => scrollToBottom()))
+      )),
+      writeBox,
+      button(
+        cls := "main",
+        tpe := "submit",
+        Texts.Send,
+        disabled <-- draft.signal.map(_.isBlank),
+        // Otherwise the keyboard of a phone goes away for each message.
+        onMouseDown.preventDefault --> (_ => ()),
+      ),
+      onSubmit.preventDefault --> (_ => send()),
+    ),
+    onMountCallback: context =>
+      import context.owner
+      history.foreach: h =>
+        if firstNr.isDefined && h.firstNr != firstNr then hasMoreAbove = true
+        firstNr = h.firstNr
+        lastNr = h.lastNr
+      shownRows.foreach(_ => dom.window.requestAnimationFrame(_ => adjust()))
+      // The keyboard of a phone, or a longer draft, makes the log lower.
+      dom.ResizeObserver((_, _) => adjust()).observe(log.ref),
+  )
+
+  /** Scrolls after something has been added, so that the member can go on reading. */
+  private def adjust(): Unit =
+    if isAtBottom.now() then scrollToBottom()
+    else if hasMoreAbove then log.ref.scrollTop = log.ref.scrollHeight - distanceToEnd
+    hasMoreAbove = false
+
+  private def scrollToBottom(): Unit =
+    log.ref.scrollTop = log.ref.scrollHeight
+    scrolled()
+
+  private def scrolled(): Unit =
+    distanceToEnd = log.ref.scrollHeight - log.ref.scrollTop
+    val isAtEnd = distanceToEnd - log.ref.clientHeight < 40
+    isAtBottom.set(isAtEnd)
+    if isAtEnd then lastNr.foreach(nr => lastSeen.set(nr.value))
+
+  private def writeBox = textArea(
+    rows := 1,
+    placeholder := Texts.WriteMessage,
+    aria.label := Texts.WriteMessage,
+    dir := "auto",
+    maxLength := Protocol.MaxTextLength,
+    controlled(value <-- draft, onInput.mapToValue --> draft),
+    // Enter sends, except on a touch screen, where it is a new line and the button sends.
+    onKeyDown.filter(e => e.key == "Enter" && !e.shiftKey && !e.isComposing && !isTouchScreen).preventDefault --> (_ => send()),
+    inContext: box =>
+      draft.signal --> { _ =>
+        box.ref.style.height = "auto"
+        box.ref.style.height = s"${box.ref.scrollHeight + 2}px"
+      },
+  )
+
+  private def isTouchScreen: Boolean = dom.window.matchMedia("(pointer: coarse)").matches
+
+  private def send(): Unit =
+    val text = draft.now().trim
+    if text.nonEmpty then
+      draft.set("")
+      isAtBottom.set(true)
+      tell(Input.Write(channel, SendId(newId()), text))
+
+  private def newId(): String = js.Dynamic.global.crypto.randomUUID().asInstanceOf[String]
+
+  private def showRow(first: Row, row: Signal[Row]): HtmlElement = first match
+    case Row.Day(date) => div(cls := "day", date)
+
+    case written: Row.Written =>
+      // A name can become known later, and an earlier message can turn out to be from the same member.
+      val current = row.map { case w: Row.Written => w; case _ => written }
+      div(
+        cls := "message",
+        cls("own") := written.isOwn,
+        cls("first") <-- current.map(_.isFirst),
+        child.maybe <-- current.map(w => Option.when(w.isFirst && !w.isOwn)(div(cls := "by", w.by))),
+        div(cls := "text", written.text),
+        div(cls := "time", written.time),
+      )
+
+    case Row.Waiting(outgoing, _) =>
+      val text = outgoing.content match
+        case Content.Plain(text) => text
+      val isRefused = row.map { case Row.Waiting(o, _) => o.problem.isDefined; case _ => false }.distinct
+      val isOnline = row.map { case Row.Waiting(_, online) => online; case _ => false }.distinct
+      div(
+        cls := "message own waiting",
+        cls("refused") <-- isRefused,
+        div(cls := "text", text),
+        div(cls := "time", child.text <-- isRefused.combineWith(isOnline).map: (refused, online) =>
+          if refused then Texts.NotSent else if online then Texts.Sending else Texts.WaitsForConnection),
+        child.maybe <-- isRefused.map(Option.when(_)(
+          button(tpe := "button", Texts.Remove, onClick --> (_ => tell(Input.Discard(outgoing.sendId))))
+        )),
+      )

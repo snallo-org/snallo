@@ -16,23 +16,16 @@ someone has committed since; read `git log` too.
 
 ## State
 
-- `common/` and `server/` are built, tested on localhost and reviewed by the founder.
-- The server reads its settings from environment variables, listed when it is run with `help`.
-- There is no client, and nothing is deployed.
+- `common/` and `server/` are built and have been reviewed by the founder. After that review: settings in `snallo.conf`,
+  `AcceptInvite` can be sent again, and the server hands out the web client.
+- `clients/core/` and `clients/web/` are built, and tested in Chrome on localhost. The founder has not seen them yet.
+- Nothing is deployed.
 
 ## Next
 
-In this order, with a commit and a push after every part that works:
-
-1. **Configuration file** instead of environment variables: `configFile`, `configureServer` and `safeConfiguration` in
-   snallo-reqt. Only the `server.` settings are needed in alpha. `messages.keepDeletedDays` belongs to beta.
-2. **`clients/core`**: connection, reconnection, key, sending again, and state. The rules as pure functions in safe mode,
-   tested on Node.js.
-3. **The server hands out the web client**, so that the page and the WebSocket have the same origin.
-4. **`clients/web`**: Laminar, one responsive page. Open an invitation link, read, write, see who and when, invite.
-5. **A test in a real web browser**: two members chat, the server is restarted, and the history is still there.
-6. **Review with fresh eyes**, by agents that get the code and the requirements but no conclusions. Check every finding.
-7. A `Containerfile`, and then deployment, together with the founder.
+1. **Review with fresh eyes**, by agents that get the code and the requirements but no conclusions. Check every finding.
+2. The founder tries the web client, see README.md.
+3. A `Containerfile`, and then deployment, together with the founder.
 
 ## Good to know for the client
 
@@ -41,9 +34,9 @@ In this order, with a commit and a push after every part that works:
 - The invitation code comes after `#invite=` in the address. Remove it from the address bar when it has been used.
 - After `Failed` during sign-in the challenge is used up: send `Hello` again.
 - A device that comes back asks with `ReadAfter` from the last number it has, until it has reached `lastNr`.
-- The newest Laminar on Maven was a milestone (18.0.0-M5) on 2026-12-23. Choose the newest stable version.
-- Node.js 22 has a WebSocket client built in, so Chrome without a window can be controlled over its debugging protocol
-  without more dependencies. Always use a temporary profile.
+- The newest Laminar on Maven was a milestone (18.0.0-M5) on 2026-12-23. We use the newest stable version.
+- `main.js` is 330 kB zipped. The Closure compiler makes it 190 kB, but Scala.js is about to drop the support for it.
+- On an iPhone, a page on the home screen may have a storage of its own, and then it needs an invitation of its own.
 
 ## Not decided or not done
 

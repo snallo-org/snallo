@@ -18,11 +18,16 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
   `model.scala` and `Protocol.scala` are written to be read by humans, without annotations.
 - `server/`: `Core` has all rules and is pure, given an `Env` with time and randomness. `SnalloServer` performs the effects
   that the core asks for. One thread owns the state: do not touch the state or the files from any other thread.
+- `clients/core/`: `ClientCore` has all rules of a client and is pure, in the same way as `Core` in the server: a state and
+  an input give a new state and effects. `Client` performs the effects. Time comes in as a parameter.
+- `clients/web/`: shows a `ClientState` with Laminar, and turns what the member does into `Input`. No rules here. All texts are
+  in `Texts`. The build copies the web client into the program of the server, which hands it out from memory.
 - Names of Scala files: a capital first letter when the file has a type or object with that name, which is the most
   important one in the file (`Core.scala`). A small first letter when the file collects several that are equally
   important (`model.scala`). Never a hyphen, since file names can end up in the names of generated classes.
 - Files with `import language.experimental.safe` are checked by the compiler: no input or output, no global mutable state
-  and no casts. All of `common/` except `Json`, and `Registry` and `Core` in the server, are such files. Do not remove
+  and no casts. All of `common/` except `Json`, `Registry` and `Core` in the server, and all of `clients/core/` except
+  `Client` and `DeviceKey`, are such files. Do not remove
   the import, and do not get around it with `@assumeSafe`, unless the maintainer has said yes. New files with only data
   and rules should have it too. It does not notice exceptions or `scala.util.Random`: avoid those yourself.
   What `Core` needs from the outside comes through `Env`.
@@ -34,6 +39,12 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
 - Never write what members have written to the log. Use `Problem.describe`.
 
 ## Good to know
+
+- `sbt --client` keeps sbt running and makes each command faster. If `build.sbt` has an error, a `reload` waits for an answer
+  for ever: use `</dev/null` and `timeout`.
+- Look at the pictures in `server/target/pictures` after a change to the web client. Tests do not see if it is ugly.
+- Chrome without a window has no pointing device, so `(pointer: fine)` is false there.
+- Members may have the client open while the server gets a new version, so an old client can meet a new server.
 
 - uPickle: use `ReadWriter.derived`. `macroRW` does not work for our enums.
 - uPickle reads a JSON `null` as a Scala `null` for any type. `Json.decode` refuses that, so always use it for data from

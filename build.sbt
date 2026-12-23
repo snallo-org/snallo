@@ -5,7 +5,7 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wu
 
 lazy val root = project
   .in(file("."))
-  .aggregate(common.jvm, common.js, server, clientCore)
+  .aggregate(common.jvm, common.js, server, clientCore, clientWeb)
   .settings(publish / skip := true)
 
 /** Data and pure functions, used by the server (JVM) and the clients (JS). */
@@ -37,6 +37,16 @@ lazy val server = project
     run / outputStrategy := Some(StdoutOutput),
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork         := true,
+    Test / testForkedParallel := true, // the suites do not depend on each other, and some of them wait a lot
+    // The web client is part of the server, so that the page and the WebSocket have the same address.
+    Compile / resourceGenerators += Def.task {
+      val linked = (clientWeb / Compile / fullLinkJS / scalaJSLinkerOutputDirectory).value
+      val pages  = (clientWeb / Compile / sourceDirectory).value / "web"
+      val target = (Compile / resourceManaged).value / "web"
+      val copies = (linked / "main.js" -> target / "main.js") +:
+        IO.listFiles(pages).toSeq.map(f => f -> target / f.getName)
+      IO.copy(copies).toSeq
+    }.dependsOn(clientWeb / Compile / fullLinkJS).taskValue,
   )
 
 /** What all clients have in common: the rules, and the connection to the server. */
@@ -48,4 +58,15 @@ lazy val clientCore = project
     name := "snallo-client-core",
     libraryDependencies += "org.scala-js"  %%% "scalajs-dom" % "2.8.1",
     libraryDependencies += "org.scalameta" %%% "munit"       % "1.3.7" % Test,
+  )
+
+/** The client for web browsers. The server hands it out. */
+lazy val clientWeb = project
+  .in(file("clients/web"))
+  .enablePlugins(ScalaJSPlugin)
+  .dependsOn(clientCore)
+  .settings(
+    name := "snallo-client-web",
+    libraryDependencies += "com.raquo" %%% "laminar" % "17.2.1",
+    scalaJSUseMainModuleInitializer := true,
   )

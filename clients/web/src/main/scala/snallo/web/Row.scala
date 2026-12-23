@@ -1,0 +1,38 @@
+package snallo.web
+
+import snallo.*
+import snallo.client.{ClientState, Outgoing}
+import scala.scalajs.js
+
+/** Something that is shown in a channel, from the top and down. */
+enum Row:
+  case Day(date: String)
+  /** @param isFirst if the previous message is from someone else, or from another day */
+  case Written(nr: EntryNr, by: String, isOwn: Boolean, isFirst: Boolean, time: String, text: String)
+  case Waiting(outgoing: Outgoing, isOnline: Boolean)
+
+  /** The same for as long as the row is shown, and different for all rows. */
+  def key: String = this match
+    case Day(date)              => s"day $date"
+    case Written(nr, _, _, _, _, _) => s"nr ${nr.value}"
+    case Waiting(outgoing, _)   => s"waiting ${outgoing.sendId.value}"
+
+object Row:
+  def all(state: ClientState, channel: ChannelId): Vector[Row] =
+    val rows = Vector.newBuilder[Row]
+    var previous = Option.empty[(String, MemberId)]
+    for case Entry(nr, Event.Posted(by, at, _, Content.Plain(text))) <- state.history(channel).entries do
+      val date = new js.Date(at.value.toDouble)
+      val day = dayFormat.format(date).asInstanceOf[String]
+      if !previous.exists(_._1 == day) then rows += Day(day)
+      val name = state.member(by).fold(Texts.Unknown)(_.name)
+      rows += Written(nr, name, state.me.contains(by), !previous.contains((day, by)), timeFormat.format(date).asInstanceOf[String], text)
+      previous = Some((day, by))
+    rows ++= state.outbox.filter(_.channel == channel).map(Waiting(_, state.isOnline))
+    rows.result()
+
+  // In the language and time zone of the web browser.
+  private val dayFormat = format(js.Dynamic.literal(weekday = "long", day = "numeric", month = "long", year = "numeric"))
+  private val timeFormat = format(js.Dynamic.literal(hour = "2-digit", minute = "2-digit"))
+  private def format(options: js.Object): js.Dynamic =
+    js.Dynamic.newInstance(js.Dynamic.global.Intl.DateTimeFormat)(js.undefined, options)

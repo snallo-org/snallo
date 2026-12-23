@@ -69,7 +69,7 @@ class SnalloServer(
     stopped.waitUntilTrue()
 
   private def webSocketHandler(): WebSocketUpgradeHandler =
-    WebSocketUpgradeHandler.from(jetty, container =>
+    val handler = WebSocketUpgradeHandler.from(jetty, container =>
       container.setMaxTextMessageSize(MaxMessageBytes)
       container.setIdleTimeout(limits.idle)
       container.addMapping("/ws", (request, response, callback) =>
@@ -81,6 +81,8 @@ class SnalloServer(
           null
       )
     )
+    handler.setHandler(WebClientHandler(config.origin)) // for everything that is not a WebSocket
+    handler
 
   /** Runs in threads owned by Jetty, so it only puts things in the queue. The next message is not read until this one is
     * taken care of (see `demand` below), so a client cannot fill the queue.

@@ -60,16 +60,21 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
           case Failure(e)         => report("Could not sign", e) // the core gives up waiting, and tries again
 
     case Effect.CreateKey(code) =>
-      val created =
-        for
-          key <- DeviceKey.create()
-          next = Saved(key, SavedAccess(code, device = None))
-          _   <- store.save(next)
-        yield next
-      created.onComplete:
-        case Success(next) =>
-          saved = Some(next)
-          receive(Input.KeySaved(code))
+      store.load().flatMap: found =>
+        // Another tab may have joined in the meantime. Its key must not be replaced.
+        if found.map(_.access) != saved.map(_.access) then
+          saved = found
+          Future.successful(Input.Started(found.map(_.access), Some(code)))
+        else
+          for
+            key <- DeviceKey.create()
+            next = Saved(key, SavedAccess(code, device = None))
+            _   <- store.save(next)
+          yield
+            saved = Some(next)
+            Input.KeySaved(code)
+      .onComplete:
+        case Success(input) => receive(input)
         case Failure(e) =>
           report("The key could not be saved", e)
           receive(Input.KeyNotSaved)
