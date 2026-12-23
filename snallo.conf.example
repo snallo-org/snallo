@@ -1,0 +1,12 @@
+# Settings for the snallo server. Copy this file to snallo.conf and change what you need.
+# These are the default values. The file is read once, when the server starts.
+
+# Where members find snallo. The server only accepts web pages from this address.
+server.url=http://localhost:8080
+
+# The network address and port to listen on.
+server.host=127.0.0.1
+server.port=8080
+
+# The directory where everything is stored.
+server.dataDir=data

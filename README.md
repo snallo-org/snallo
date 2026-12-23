@@ -29,7 +29,8 @@ sbt "server/run run"
 ```
 
 The first command prints an invitation link for the first member. The second starts the server at `localhost:8080` and
-stores everything in the directory `data`. For more, see `sbt "server/run help"`.
+stores everything in the directory `data`. For more, see `sbt "server/run help"`. To change the settings, copy
+[snallo.conf.example](snallo.conf.example) to `snallo.conf`.
 
 ## Contributing
 

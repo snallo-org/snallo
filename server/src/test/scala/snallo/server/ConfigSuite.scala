@@ -1,0 +1,44 @@
+package snallo.server
+
+import java.nio.file.{Files, Path}
+
+class ConfigSuite extends munit.FunSuite:
+
+  test("safeConfiguration: without settings, the default values are used"):
+    assertEquals(Config.parse(""), Right(Config()))
+    assertEquals(Config.parse("\n  \n# server.port=1\n"), Right(Config()))
+
+  test("safeConfiguration: the example file has all settings, with their default values"):
+    val example = Files.readString(Seq("snallo.conf.example", "../snallo.conf.example").map(Path.of(_)).find(Files.exists(_)).get)
+    assertEquals(Config.parse(example), Right(Config()))
+    val names = example.linesIterator.filter(_.startsWith("server.")).map(_.takeWhile(_ != '=')).toSet
+    assertEquals(names, Set("server.url", "server.host", "server.port", "server.dataDir"))
+
+  test("configureServer: all settings can be changed"):
+    val text = "server.url = https://app.example.org\r\nserver.host=0.0.0.0\r\nserver.port=9000\r\nserver.dataDir=/srv/a=b"
+    assertEquals(Config.parse(text), Right(Config("https://app.example.org", "0.0.0.0", 9000, Path.of("/srv/a=b"))))
+
+  test("wrongSetting: the message says which setting is wrong, and where"):
+    for (text, expected) <- Seq(
+      "server.prot=80"                   -> "line 1: unknown setting: server.prot",
+      "# hi\nserver.port=many"           -> "line 2: server.port is not a number from 0 to 65535: many",
+      "server.port=65536"                -> "line 1: server.port is not a number from 0 to 65535: 65536",
+      "server.port="                     -> "line 1: server.port is not a number from 0 to 65535: ",
+      "server.host="                     -> "line 1: server.host is empty",
+      "server.dataDir="                  -> "line 1: server.dataDir is not a directory name: ",
+      "server.port=1\nserver.port=1"     -> "line 2: server.port is set more than once",
+      "server.port"                      -> "line 1: expected group.name=value, but found: server.port",
+    ) do assertEquals(Config.parse(text), Left(expected))
+    for bad <- Seq("app.example.org", "ftp://example.org", "https://", "https://example.org/chat", "https://a b", "") do
+      assert(Config.parse(s"server.url=$bad").left.exists(_.contains("server.url")), bad)
+
+  test("wrongSetting: a file that is named but missing, or not in UTF-8, stops the start"):
+    val dir = Files.createTempDirectory("snallo-conf")
+    val file = dir.resolve("my.conf")
+    assert(Config.load(Some(file)).left.exists(_.contains("There is no file")))
+    Files.write(file, "# p\u00e5".getBytes("ISO-8859-1"))
+    assert(Config.load(Some(file)).left.exists(_.contains("not written in UTF-8")))
+    Files.writeString(file, "server.port=1")
+    assertEquals(Config.load(Some(file)), Right(Config(port = 1)))
+    Files.delete(file)
+    Files.delete(dir)

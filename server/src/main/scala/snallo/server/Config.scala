@@ -1,10 +1,21 @@
 package snallo.server
 
 import java.net.URI
-import java.nio.file.Path
+import java.nio.charset.{CharacterCodingException, StandardCharsets}
+import java.nio.file.{Files, InvalidPathException, Path}
 
-/** @param url where members find the web client, for example https://app.snallo.org */
-case class Config(host: String, port: Int, dataDir: Path, url: String):
+/** The settings of the server. The default values suit a developer.
+  *
+  * @param url     where members find the web client, for example https://app.snallo.org
+  * @param host    the network address to listen on
+  * @param dataDir the directory where everything is stored
+  */
+case class Config(
+  url: String = "http://localhost:8080",
+  host: String = "127.0.0.1",
+  port: Int = 8080,
+  dataDir: Path = Path.of("data"),
+):
 
   /** Web pages from other places than this may not connect. */
   def origin: String =
@@ -15,17 +26,58 @@ case class Config(host: String, port: Int, dataDir: Path, url: String):
   def inviteLink(code: snallo.InviteCode): String = s"$origin/#invite=${code.value}"
 
 object Config:
-  /** From environment variables, with values that suit a developer as default. Left says what is wrong. */
-  def from(env: Map[String, String]): Either[String, Config] =
-    val url = env.getOrElse("SNALLO_URL", "http://localhost:8080")
-    val port = env.getOrElse("SNALLO_PORT", "8080")
-    for
-      p <- port.toIntOption.filter(p => p >= 0 && p <= 65535).toRight(s"SNALLO_PORT is not a port: $port")
-      _ <- parse(url)
-        .filter(u => Set("http", "https").contains(u.getScheme) && u.getRawAuthority != null)
-        .toRight(s"SNALLO_URL is not a web address: $url")
-    yield Config(env.getOrElse("SNALLO_HOST", "127.0.0.1"), p, Path.of(env.getOrElse("SNALLO_DATA", "data")), url)
+  val DefaultFile: Path = Path.of("snallo.conf")
 
-  private def parse(url: String): Option[URI] =
-    try Some(URI.create(url))
-    catch case _: IllegalArgumentException => None
+  /** From the given file, or from snallo.conf if there is one, and otherwise the default values. Left says what is wrong. */
+  def load(file: Option[Path]): Either[String, Config] = file match
+    case None if !Files.exists(DefaultFile) => Right(Config())
+    case _ =>
+      val path = file.getOrElse(DefaultFile)
+      for
+        _      <- Either.cond(Files.isRegularFile(path), (), s"There is no file $path")
+        text   <- read(path)
+        config <- parse(text).left.map(problem => s"$path: $problem")
+      yield config
+
+  /** One setting per line, written as group.name=value. Empty lines and lines that start with # are skipped. */
+  def parse(text: String): Either[String, Config] =
+    val lines = text.linesIterator.map(_.trim).zipWithIndex.toVector
+      .collect { case (line, i) if line.nonEmpty && !line.startsWith("#") => (line, i + 1) }
+    lines.foldLeft[Either[String, (Config, Set[String])]](Right((Config(), Set.empty))): (result, next) =>
+      val (line, nr) = next
+      result.flatMap: (config, seen) =>
+        val changed = line.split("=", 2).map(_.trim) match
+          case Array(name, _) if seen(name) => Left(s"$name is set more than once")
+          case Array(name, value)           => set(config, name, value).map(c => (c, seen + name))
+          case _                            => Left(s"expected group.name=value, but found: $line")
+        changed.left.map(problem => s"line $nr: $problem")
+    .map((config, _) => config)
+
+  private def set(config: Config, name: String, value: String): Either[String, Config] = name match
+    case "server.url" =>
+      Either.cond(isWebAddress(value), config.copy(url = value),
+        s"$name is not a web address such as https://app.example.org: $value")
+    case "server.host" =>
+      Either.cond(value.nonEmpty, config.copy(host = value), s"$name is empty")
+    case "server.port" =>
+      value.toIntOption.filter(p => p >= 0 && p <= 65535).map(p => config.copy(port = p))
+        .toRight(s"$name is not a number from 0 to 65535: $value")
+    case "server.dataDir" =>
+      path(value).map(p => config.copy(dataDir = p)).toRight(s"$name is not a directory name: $value")
+    case _ => Left(s"unknown setting: $name")
+
+  private def read(path: Path): Either[String, String] =
+    try Right(Files.readString(path, StandardCharsets.UTF_8))
+    catch case _: CharacterCodingException => Left(s"$path is not written in UTF-8")
+
+  /** Only scheme, host and port, since the web client is always at the top of its address. */
+  private def isWebAddress(url: String): Boolean =
+    try
+      val u = URI.create(url)
+      Set("http", "https").contains(u.getScheme) && u.getHost != null && u.getRawUserInfo == null
+        && Set("", "/").contains(u.getRawPath) && u.getRawQuery == null && u.getRawFragment == null
+    catch case _: IllegalArgumentException => false
+
+  private def path(name: String): Option[Path] =
+    try Option.when(name.nonEmpty)(Path.of(name))
+    catch case _: InvalidPathException => None

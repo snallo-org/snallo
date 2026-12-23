@@ -8,3 +8,4 @@ target/
 node_modules/
 metals.sbt
 data/
+/snallo.conf

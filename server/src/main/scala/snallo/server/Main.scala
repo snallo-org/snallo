@@ -4,16 +4,14 @@ object Main:
   val MinJavaVersion = 25
 
   private val usage =
-    """Usage:
+    """Usage: [--config <file>] <command>
+      |
       |  run                    start the server
       |  invite-admin <name>    print an invitation link for an admin
       |  invite-device <name>   print an invitation link for a new device of a member
       |
-      |Stop the server before using the other commands. Environment variables, with their default values:
-      |  SNALLO_URL=http://localhost:8080   where members find snallo
-      |  SNALLO_HOST=127.0.0.1              the network address to listen on
-      |  SNALLO_PORT=8080
-      |  SNALLO_DATA=data                   the directory where everything is stored""".stripMargin
+      |Stop the server before using the other commands. Settings are read from the given file, or from snallo.conf in the
+      |current directory if there is one. All settings and their default values are in snallo.conf.example.""".stripMargin
 
   def main(args: Array[String]): Unit =
     val javaVersion = Runtime.version.feature
@@ -21,19 +19,23 @@ object Main:
     val result =
       try
         args.toSeq match
-          case Seq("run")                 => withStore((config, store) => run(config, store))
-          case Seq("invite-admin", name)  => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteAdmin(name)))
-          case Seq("invite-device", name) => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteDevice(name)))
-          case _                          => Left(usage)
+          case Seq("--config", file, command*) => perform(Some(java.nio.file.Path.of(file)), command)
+          case command                         => perform(None, command)
       catch case e: java.io.IOException => Left(Problem.describe(e)) // for example if the port is already in use
     result.left.foreach(exit)
 
-  private def withStore(use: (Config, StateStore) => Either[String, Unit]): Either[String, Unit] =
-    for
-      config     <- Config.from(sys.env)
-      eventStore <- EventStore.open(config.dataDir)
-      _          <- try use(config, StateStore(eventStore)) finally eventStore.close()
-    yield ()
+  private def perform(configFile: Option[java.nio.file.Path], command: Seq[String]): Either[String, Unit] =
+    def withStore(use: (Config, StateStore) => Either[String, Unit]): Either[String, Unit] =
+      for
+        config     <- Config.load(configFile)
+        eventStore <- EventStore.open(config.dataDir)
+        _          <- try use(config, StateStore(eventStore)) finally eventStore.close()
+      yield ()
+    command match
+      case Seq("run")                 => withStore((config, store) => run(config, store))
+      case Seq("invite-admin", name)  => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteAdmin(name)))
+      case Seq("invite-device", name) => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteDevice(name)))
+      case _                          => Left(usage)
 
   private def printLink(config: Config, code: Either[String, snallo.InviteCode]): Either[String, Unit] =
     code.map(c => println(s"This link works once:\n${config.inviteLink(c)}"))

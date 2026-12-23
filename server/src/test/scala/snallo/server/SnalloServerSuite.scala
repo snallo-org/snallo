@@ -56,7 +56,7 @@ class SnalloServerSuite extends munit.FunSuite:
       Files.delete(dir),
   )
 
-  private def config(dir: Path) = Config("127.0.0.1", 0, dir, "https://app.example.org")
+  private def config(dir: Path) = Config(url = "https://app.example.org", port = 0, dataDir = dir)
 
   private def withServer[A](
     dir: Path,
