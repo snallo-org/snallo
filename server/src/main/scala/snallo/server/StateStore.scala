@@ -10,15 +10,22 @@ class StateStore(store: EventStore):
   private val registryLog = "registry"
   private def channelLog(id: ChannelId): String = s"channel-${id.value}"
 
-  def load(): State =
-    val registry = store.readAll[Change](registryLog).foldLeft(Registry())(_.updated(_))
-    State(registry, logs = registry.channels.keys.map(id => id -> loadChannel(id)).toMap)
+  /** Left says what is wrong with the files. */
+  def load(): Either[String, State] =
+    for
+      changes <- store.readAll[Change](registryLog)
+      registry = changes.foldLeft(Registry())(_.updated(_))
+      logs    <- EventStore.allOrFirstProblem(registry.channels.keys.toVector.map(id => loadChannel(id).map(id -> _)))
+    yield State(registry, logs.toMap)
 
-  private def loadChannel(id: ChannelId): EventLog =
-    val entries = store.readAll[Entry](channelLog(id))
-    val isInOrder = entries.zipWithIndex.forall((entry, i) => entry.nr == EntryNr(i + 1))
-    if !isInOrder then throw StoreError(s"The entries of ${channelLog(id)} are not numbered 1, 2, 3 and so on.")
-    EventLog(entries)
+  private def loadChannel(id: ChannelId): Either[String, EventLog] =
+    for
+      entries <- store.readAll[Entry](channelLog(id))
+      _       <- Either.cond(isInOrder(entries), (), s"The entries of ${channelLog(id)} are not numbered 1, 2, 3 and so on.")
+    yield EventLog(entries)
+
+  private def isInOrder(entries: Vector[Entry]): Boolean =
+    entries.zipWithIndex.forall((entry, i) => entry.nr == EntryNr(i + 1))
 
   def save(change: Change): Unit = store.append(registryLog, change)
 

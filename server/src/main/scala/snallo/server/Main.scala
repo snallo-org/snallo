@@ -18,38 +18,39 @@ object Main:
   def main(args: Array[String]): Unit =
     val javaVersion = Runtime.version.feature
     if javaVersion < MinJavaVersion then exit(s"snallo needs Java $MinJavaVersion or later, but this is Java $javaVersion.")
-    val config = Config.from(sys.env).fold(exit, identity)
-    try
-      args.toSeq match
-        case Seq("run")                 => run(config)
-        case Seq("invite-admin", name)  => invite(config)(_.inviteAdmin(name))
-        case Seq("invite-device", name) => invite(config)(_.inviteDevice(name))
-        case _                          => exit(usage)
-    catch
-      case e: StoreError          => exit(e.getMessage)
-      case e: java.io.IOException => exit(Problem.describe(e)) // for example if the port is already in use
+    val result =
+      try
+        args.toSeq match
+          case Seq("run")                 => withStore((config, store) => run(config, store))
+          case Seq("invite-admin", name)  => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteAdmin(name)))
+          case Seq("invite-device", name) => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteDevice(name)))
+          case _                          => Left(usage)
+      catch case e: java.io.IOException => Left(Problem.describe(e)) // for example if the port is already in use
+    result.left.foreach(exit)
 
-  private def run(config: Config): Unit =
-    val eventStore = EventStore(config.dataDir)
-    val store = StateStore(eventStore)
-    Admin(store, RealEnv).createFamilyChannelIfMissing()
-    val server = SnalloServer(config, store, RealEnv, SnalloServer.Limits(),
-      onUnexpected = e => System.err.println(s"Unexpected error, one client was disconnected: ${Problem.describe(e)}"),
-      onFatal = e =>
-        System.err.println(s"The server has to stop: ${Problem.describe(e)}")
-        Runtime.getRuntime.halt(1), // no shutdown hooks: they would wait for the thread that has failed
-    )
-    server.start()
-    Runtime.getRuntime.addShutdownHook(Thread(() => { server.stop(); eventStore.close() }))
-    println(s"snallo is running at ${config.host}:${server.port} for ${config.url}, with data in ${config.dataDir.toAbsolutePath}")
-    Thread.currentThread.join() // until the process is stopped
+  private def withStore(use: (Config, StateStore) => Either[String, Unit]): Either[String, Unit] =
+    for
+      config     <- Config.from(sys.env)
+      eventStore <- EventStore.open(config.dataDir)
+      _          <- try use(config, StateStore(eventStore)) finally eventStore.close()
+    yield ()
 
-  private def invite(config: Config)(create: Admin => Either[String, snallo.InviteCode]): Unit =
-    val eventStore = EventStore(config.dataDir)
-    try create(Admin(StateStore(eventStore), RealEnv)) match
-      case Right(code)   => println(s"This link works once:\n${config.inviteLink(code)}")
-      case Left(problem) => exit(problem)
-    finally eventStore.close()
+  private def printLink(config: Config, code: Either[String, snallo.InviteCode]): Either[String, Unit] =
+    code.map(c => println(s"This link works once:\n${config.inviteLink(c)}"))
+
+  /** Returns when the process is asked to stop. */
+  private def run(config: Config, store: StateStore): Either[String, Unit] =
+    for state <- Admin(store, RealEnv).loadWithFamilyChannel() yield
+      val server = SnalloServer(config, state, store, RealEnv, SnalloServer.Limits(),
+        onUnexpected = e => System.err.println(s"Unexpected error, one client was disconnected: ${Problem.describe(e)}"),
+        onFatal = e =>
+          System.err.println(s"The server has to stop: ${Problem.describe(e)}")
+          Runtime.getRuntime.halt(1), // no shutdown hooks: they would wait for the thread that has failed
+      )
+      server.start()
+      Runtime.getRuntime.addShutdownHook(Thread(() => server.stop()))
+      println(s"snallo is running at ${config.host}:${server.port} for ${config.url}, with data in ${config.dataDir.toAbsolutePath}")
+      Thread.currentThread.join() // until the process is stopped; every line is already safe on disk by then
 
   private def exit(message: String): Nothing =
     System.err.println(message)

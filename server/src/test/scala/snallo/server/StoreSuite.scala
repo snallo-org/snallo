@@ -17,7 +17,7 @@ class StoreSuite extends munit.FunSuite:
   )
 
   private def withStore[A](dir: Path)(use: EventStore => A): A =
-    val store = EventStore(dir)
+    val store = EventStore.open(dir).orFail
     try use(store) finally store.close()
 
   private val at = Millis(1798041600000L)
@@ -38,11 +38,11 @@ class StoreSuite extends munit.FunSuite:
     val entries = (1 to 3).map(entry).toVector
     withStore(dir): store =>
       val states = StateStore(store)
-      assertEquals(states.load(), State())
+      assertEquals(states.load(), Right(State()))
       changes.foreach(states.save)
       entries.foreach(states.save(channel.id, _))
     withStore(dir): store =>
-      val state = StateStore(store).load()
+      val state = StateStore(store).load().orFail
       assertEquals(state.registry, changes.foldLeft(Registry())(_.updated(_)))
       assertEquals(state.registry.devices.size, 2)
       assertEquals(state.registry.openInvites.size, 0)
@@ -53,17 +53,17 @@ class StoreSuite extends munit.FunSuite:
     val file = dir.resolve("channel-c1.jsonl")
     for half <- Seq("{", Json.encode(entry(2))) do // also a whole value, if the newline is missing
       Files.writeString(file, half, APPEND)
-      withStore(dir)(store => assertEquals(store.readAll[Entry]("channel-c1"), Vector(entry(1))))
+      withStore(dir)(store => assertEquals(store.readAll[Entry]("channel-c1"), Right(Vector(entry(1)))))
     withStore(dir): store =>
       store.readAll[Entry]("channel-c1")
       store.append("channel-c1", entry(2))
-      assertEquals(store.readAll[Entry]("channel-c1"), Vector(entry(1), entry(2)))
+      assertEquals(store.readAll[Entry]("channel-c1"), Right(Vector(entry(1), entry(2))))
 
   dirs.test("a damaged line in the middle stops the server, and says where it is"): dir =>
     withStore(dir)(_.append("channel-c1", entry(1)))
     Files.writeString(dir.resolve("channel-c1.jsonl"), "oops\n" + Json.encode(entry(3)) + "\n", APPEND)
-    val error = intercept[StoreError](withStore(dir)(_.readAll[Entry]("channel-c1")))
-    assert(error.getMessage.contains("line 2"), error.getMessage)
+    val result = withStore(dir)(_.readAll[Entry]("channel-c1"))
+    assert(result.left.exists(_.contains("line 2")), result)
 
   dirs.test("a missing entry stops the server"): dir =>
     withStore(dir): store =>
@@ -71,10 +71,10 @@ class StoreSuite extends munit.FunSuite:
       changes.foreach(states.save)
       states.save(channel.id, entry(1))
       states.save(channel.id, entry(3))
-      intercept[StoreError](states.load())
+      assert(states.load().isLeft)
 
   dirs.test("two servers cannot use the same directory"): dir =>
-    withStore(dir)(_ => intercept[StoreError](EventStore(dir)))
+    withStore(dir)(_ => assert(EventStore.open(dir).isLeft))
     withStore(dir)(_ => ())
 
   dirs.test("the files can only be read by the user who runs the server"): dir =>

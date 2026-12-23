@@ -15,8 +15,8 @@ object Problem:
     val causes = Iterator.iterate(problem)(_.getCause).takeWhile(_ != null).take(5)
     causes.map: e =>
       val message = e match
-        case _: (IOException | StoreError) => s": ${e.getMessage}"
-        case _                             => ""
+        case _: IOException => s": ${e.getMessage}"
+        case _              => ""
       val places = e.getStackTrace.take(15).map(place => s"\n    at $place").mkString
       s"${e.getClass.getName}$message$places"
     .mkString("\n  caused by ")

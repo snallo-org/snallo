@@ -22,6 +22,7 @@ import scala.util.control.NonFatal
   */
 class SnalloServer(
   config: Config,
+  initial: State,
   store: StateStore,
   env: Env,
   limits: SnalloServer.Limits,
@@ -50,12 +51,11 @@ class SnalloServer(
   def port: Int = connector.getLocalPort
 
   def start(): Unit =
-    val state = store.load()
     connector.setHost(config.host)
     connector.setPort(config.port)
     jetty.addConnector(connector)
     jetty.setHandler(webSocketHandler())
-    Concurrent.run("owner")(ownState(state))
+    Concurrent.run("owner")(ownState())
     Concurrent.run("ticker"):
       while !stopped.isTrue do
         Thread.sleep(limits.tick)
@@ -100,7 +100,7 @@ class SnalloServer(
     override def onWebSocketError(cause: Throwable): Unit = inputs.put(Input.Closed(id))
 
   /** The only place where the state changes. */
-  private def ownState(initial: State): Unit =
+  private def ownState(): Unit =
     val core = Core(env)
     val clients = mutable.Map.empty[ConnectionId, Client]
     var state = initial

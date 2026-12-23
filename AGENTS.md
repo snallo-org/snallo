@@ -22,6 +22,8 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
   important one in the file (`Core.scala`). A small first letter when the file collects several that are equally
   important (`model.scala`). Never a hyphen, since file names can end up in the names of generated classes.
 - Save first, then tell. If saving fails, the server stops, since the state in memory may differ from the disk.
+- If the caller can do something about an error, return it as a value: `Option`, or `Either` with what is wrong to the left.
+  Otherwise throw an exception. `CannotSave` is an exception so that nobody can forget to look at it.
 - Catch specific exceptions, close to where they are thrown. Do not use `Try`, since it also hides bugs. The only place that
   catches everything is the loop of the owner thread in `SnalloServer`: it disconnects the client and goes on.
 - Never write what members have written to the log. Use `Problem.describe`.

@@ -64,11 +64,11 @@ class SnalloServerSuite extends munit.FunSuite:
     env: Env = RealEnv,
     onUnexpected: Throwable => Unit = throw _,
   )(use: Int => A): A =
-    val eventStore = EventStore(dir)
+    val eventStore = EventStore.open(dir).orFail
     val store = StateStore(eventStore)
-    Admin(store, RealEnv).createFamilyChannelIfMissing()
+    val state = Admin(store, RealEnv).loadWithFamilyChannel().orFail
     @volatile var fatal = Option.empty[Throwable]
-    val server = SnalloServer(config(dir), store, env, limits, onUnexpected, onFatal = e => fatal = Some(e))
+    val server = SnalloServer(config(dir), state, store, env, limits, onUnexpected, onFatal = e => fatal = Some(e))
     server.start()
     try use(server.port)
     finally
@@ -77,8 +77,8 @@ class SnalloServerSuite extends munit.FunSuite:
       fatal.foreach(throw _)
 
   private def inviteAdmin(dir: Path, name: String): InviteCode =
-    val eventStore = EventStore(dir)
-    try Admin(StateStore(eventStore), RealEnv).inviteAdmin(name).fold(fail(_), identity) finally eventStore.close()
+    val eventStore = EventStore.open(dir).orFail
+    try Admin(StateStore(eventStore), RealEnv).inviteAdmin(name).orFail finally eventStore.close()
 
   private def invite(admin: Client, name: String): InviteCode = admin.ask(ToServer.Invite(name)) match
     case ToClient.Invited(_, code) => code
@@ -198,11 +198,11 @@ class SnalloServerSuite extends munit.FunSuite:
 
   directories.test("savedHistory: if a message cannot be saved, nobody is told that it was, and the server gives up"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    val eventStore = EventStore(dir)
+    val eventStore = EventStore.open(dir).orFail
     val store = StateStore(eventStore)
-    Admin(store, RealEnv).createFamilyChannelIfMissing()
+    val state = Admin(store, RealEnv).loadWithFamilyChannel().orFail
     val gaveUp = Concurrent.MutableLatch()
-    val server = SnalloServer(config(dir), store, RealEnv, SnalloServer.Limits(), throw _, onFatal = _ => gaveUp.setTrue())
+    val server = SnalloServer(config(dir), state, store, RealEnv, SnalloServer.Limits(), throw _, onFatal = _ => gaveUp.setTrue())
     server.start()
     try
       val alma = Client(server.port)
@@ -220,9 +220,9 @@ class SnalloServerSuite extends munit.FunSuite:
   directories.test("newPhone: a member who has lost the only phone is the same member on the new one"): dir =>
     val code = inviteAdmin(dir, "Alma")
     val before = withServer(dir)(port => Client(port).accept(code, TestDevice()))
-    val eventStore = EventStore(dir)
+    val eventStore = EventStore.open(dir).orFail
     val admin = Admin(StateStore(eventStore), RealEnv)
-    val newCode = try admin.inviteDevice("Alma").fold(fail(_), identity) finally eventStore.close()
+    val newCode = try admin.inviteDevice("Alma").orFail finally eventStore.close()
     withServer(dir): port =>
       val after = Client(port).accept(newCode, TestDevice())
       assertEquals(after.member, before.member)

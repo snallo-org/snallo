@@ -64,16 +64,18 @@ class Core(env: Env):
 
       case (AcceptInvite(code, key, signature), Some(challenge)) =>
         val codeHash = Crypto.hash(code)
-        state.registry.openInvites.get(codeHash) match
-          case None => failed(used, from, BadInvite)
-          case _ if !Crypto.isSigned(challenge, key, signature) => failed(used, from, BadSignature)
-          case Some(inviteFor) => join(used, from, codeHash, inviteFor, key)
+        orFailed(used, from):
+          for
+            inviteFor <- state.registry.openInvites.get(codeHash).toRight(BadInvite)
+            _         <- check(Crypto.isSigned(challenge, key, signature), BadSignature)
+          yield join(used, from, codeHash, inviteFor, key)
 
       case (SignIn(id, signature), Some(challenge)) =>
-        state.registry.devices.get(id) match
-          case None => failed(used, from, UnknownDevice)
-          case Some(device) if !Crypto.isSigned(challenge, device.key, signature) => failed(used, from, BadSignature)
-          case Some(device) => signedIn(used, from, device)
+        orFailed(used, from):
+          for
+            device <- state.registry.devices.get(id).toRight(UnknownDevice)
+            _      <- check(Crypto.isSigned(challenge, device.key, signature), BadSignature)
+          yield signedIn(used, from, device)
 
       case (_: AcceptInvite | _: SignIn, None) => failed(state, from, BadMessage)
       case (post: Post, _)                     => failed(state, from, NotSignedIn, Some(post.sendId))
@@ -112,15 +114,18 @@ class Core(env: Env):
       case _: (Hello | AcceptInvite | SignIn) => failed(state, from, BadMessage)
 
       case Invite(name) =>
-        if !state.registry.isAdmin(member) then failed(state, from, NotAllowed)
-        else if !Validate.isNameOk(name) then failed(state, from, BadMessage)
-        else sendInvite(state, from, name, InviteFor.NewMember(name, invitedBy = Some(member)))
+        orFailed(state, from):
+          for
+            _ <- check(state.registry.isAdmin(member), NotAllowed)
+            _ <- check(Validate.isNameOk(name), BadMessage)
+          yield sendInvite(state, from, name, InviteFor.NewMember(name, invitedBy = Some(member)))
 
-      case InviteDevice(owner) =>
-        state.registry.members.get(owner) match
-          case Some(m) if owner == member || state.registry.isAdmin(member) =>
-            sendInvite(state, from, m.name, InviteFor.NewDevice(owner))
-          case _ => failed(state, from, NotAllowed)
+      case InviteDevice(ownerId) =>
+        orFailed(state, from):
+          for
+            _     <- check(ownerId == member || state.registry.isAdmin(member), NotAllowed)
+            owner <- state.registry.members.get(ownerId).toRight(NotAllowed)
+          yield sendInvite(state, from, owner.name, InviteFor.NewDevice(ownerId))
 
       case Post(channel, sendId, content) => post(state, from, member, channel, sendId, content)
 
@@ -135,11 +140,12 @@ class Core(env: Env):
   private def post(
     state: State, from: ConnectionId, member: MemberId, channel: ChannelId, sendId: SendId, content: Content
   ): Result =
-    state.logs.get(channel) match
-      case None => failed(state, from, UnknownChannel, Some(sendId))
-      case _ if !Validate.isContentOk(content) || !Validate.isSendIdOk(sendId) =>
-        failed(state, from, BadMessage, Some(sendId))
-      case Some(log) => log.findPosted(member, sendId) match
+    orFailed(state, from, Some(sendId)):
+      for
+        log <- state.logs.get(channel).toRight(UnknownChannel)
+        _   <- check(Validate.isContentOk(content), BadMessage)
+        _   <- check(Validate.isSendIdOk(sendId), BadMessage)
+      yield log.findPosted(member, sendId) match
         case Some(entry) => // sent again by a client that was unsure: answer, but do not post twice
           (state, Vector(Send(from, ToClient.Entries(channel, Seq(entry), log.lastNr))))
         case None =>
@@ -148,9 +154,9 @@ class Core(env: Env):
           (next, SaveEntry(channel, entry) +: toAllSignedIn(next, ToClient.Entries(channel, Seq(entry), longer.lastNr)))
 
   private def read(state: State, from: ConnectionId, channel: ChannelId)(entries: EventLog => Seq[Entry]): Result =
-    state.logs.get(channel) match
-      case None      => failed(state, from, UnknownChannel)
-      case Some(log) => (state, Vector(Send(from, ToClient.Entries(channel, entries(log), log.lastNr))))
+    orFailed(state, from):
+      for log <- state.logs.get(channel).toRight(UnknownChannel)
+      yield (state, Vector(Send(from, ToClient.Entries(channel, entries(log), log.lastNr))))
 
   /** A new invitation. The code is not kept anywhere, so this is the only chance to pass it on. */
   def invite(state: State, inviteFor: InviteFor): (State, Vector[Effect], InviteCode) =
@@ -171,6 +177,12 @@ class Core(env: Env):
 
   private def toAllSignedIn(state: State, message: ToClient): Vector[Effect] =
     state.connections.toVector.collect { case (id, c) if c.device.isDefined => Send(id, message) }
+
+  private def check(isOk: Boolean, reason: Reason): Either[Reason, Unit] = Either.cond(isOk, (), reason)
+
+  /** The result if everything was right, and otherwise an answer with the reason. */
+  private def orFailed(state: State, to: ConnectionId, sendId: Option[SendId] = None)(result: Either[Reason, Result]): Result =
+    result.fold(reason => failed(state, to, reason, sendId), identity)
 
   private def failed(state: State, to: ConnectionId, reason: Reason, sendId: Option[SendId] = None): Result =
     (state, Vector(Send(to, ToClient.Failed(reason, sendId))))
