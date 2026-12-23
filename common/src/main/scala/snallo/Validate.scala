@@ -1,5 +1,7 @@
 package snallo
 
+import language.experimental.safe
+
 /** Rules that the client checks before sending and the server checks again. */
 object Validate:
 

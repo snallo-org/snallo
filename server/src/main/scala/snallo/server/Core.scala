@@ -1,5 +1,6 @@
 package snallo.server
 
+import language.experimental.safe
 import snallo.*
 
 /** Identifies a connection for as long as the server runs. */
@@ -21,11 +22,13 @@ enum Effect:
   case Send(to: ConnectionId, message: ToClient)
   case Close(connection: ConnectionId)
 
-/** Time and randomness, so that tests can decide what they are. */
+/** What the core needs from the outside: time, randomness and cryptography. Tests can decide what they are. */
 trait Env:
   def now(): Millis
   def newId(): String
   def newSecret(): String
+  def hash(code: InviteCode): String
+  def isSigned(challenge: Challenge, key: PublicKey, signature: Signature): Boolean
 
 /** The rules of the server, without network and files: a state and a message give a new state and some effects. */
 class Core(env: Env):
@@ -63,18 +66,18 @@ class Core(env: Env):
         (next, effects :+ Close(from))
 
       case (AcceptInvite(code, key, signature), Some(challenge)) =>
-        val codeHash = Crypto.hash(code)
+        val codeHash = env.hash(code)
         orFailed(used, from):
           for
             inviteFor <- state.registry.openInvites.get(codeHash).toRight(BadInvite)
-            _         <- check(Crypto.isSigned(challenge, key, signature), BadSignature)
+            _         <- check(env.isSigned(challenge, key, signature), BadSignature)
           yield join(used, from, codeHash, inviteFor, key)
 
       case (SignIn(id, signature), Some(challenge)) =>
         orFailed(used, from):
           for
             device <- state.registry.devices.get(id).toRight(UnknownDevice)
-            _      <- check(Crypto.isSigned(challenge, device.key, signature), BadSignature)
+            _      <- check(env.isSigned(challenge, device.key, signature), BadSignature)
           yield signedIn(used, from, device)
 
       case (_: AcceptInvite | _: SignIn, None) => failed(state, from, BadMessage)
@@ -161,7 +164,7 @@ class Core(env: Env):
   /** A new invitation. The code is not kept anywhere, so this is the only chance to pass it on. */
   def invite(state: State, inviteFor: InviteFor): (State, Vector[Effect], InviteCode) =
     val code = InviteCode(env.newSecret())
-    val (next, saved) = change(state, Change.InviteCreated(Crypto.hash(code), inviteFor, env.now()))
+    val (next, saved) = change(state, Change.InviteCreated(env.hash(code), inviteFor, env.now()))
     (next, saved, code)
 
   def createChannel(state: State, name: String): Result =

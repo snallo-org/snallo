@@ -1,5 +1,7 @@
 package snallo
 
+import language.experimental.safe
+
 object Protocol:
   /** Increased when a change would stop older clients or servers from working. */
   val Version = 1

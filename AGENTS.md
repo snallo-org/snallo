@@ -21,6 +21,11 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
 - Names of Scala files: a capital first letter when the file has a type or object with that name, which is the most
   important one in the file (`Core.scala`). A small first letter when the file collects several that are equally
   important (`model.scala`). Never a hyphen, since file names can end up in the names of generated classes.
+- Files with `import language.experimental.safe` are checked by the compiler: no input or output, no global mutable state
+  and no casts. All of `common/` except `Json`, and `Registry` and `Core` in the server, are such files. Do not remove
+  the import, and do not get around it with `@assumeSafe`, unless the maintainer has said yes. New files with only data
+  and rules should have it too. It does not notice exceptions or `scala.util.Random`: avoid those yourself.
+  What `Core` needs from the outside comes through `Env`.
 - Save first, then tell. If saving fails, the server stops, since the state in memory may differ from the disk.
 - If the caller can do something about an error, return it as a value: `Option`, or `Either` with what is wrong to the left.
   Otherwise throw an exception. `CannotSave` is an exception so that nobody can forget to look at it.

@@ -1,5 +1,7 @@
 package snallo
 
+import language.experimental.safe
+
 /** Everything that has happened in one place, such as a channel, oldest first. Each channel has its own log. */
 case class EventLog(entries: Vector[Entry] = Vector.empty):
 

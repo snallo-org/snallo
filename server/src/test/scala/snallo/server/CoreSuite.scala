@@ -10,6 +10,7 @@ class CoreSuite extends munit.FunSuite:
     private var count = 0
     private def next(): Int = { count += 1; count }
     private val core = Core(new Env:
+      export Crypto.{hash, isSigned}
       def now() = Millis(next())
       def newId() = s"id${next()}"
       def newSecret() = s"secret${next()}"

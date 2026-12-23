@@ -1,5 +1,7 @@
 package snallo
 
+import language.experimental.safe
+
 /** A kind of text or number with a type of its own, so that a member cannot be mixed up with a channel. */
 trait Wrapped[A]:
   opaque type Type = A

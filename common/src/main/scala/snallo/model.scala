@@ -1,5 +1,7 @@
 package snallo
 
+import language.experimental.safe
+
 case class Member(id: MemberId, name: String, invitedBy: Option[MemberId])
 
 case class Channel(id: ChannelId, name: String)

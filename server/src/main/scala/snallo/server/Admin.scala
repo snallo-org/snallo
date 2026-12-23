@@ -3,6 +3,7 @@ package snallo.server
 import snallo.*
 
 object RealEnv extends Env:
+  export Crypto.{hash, isSigned}
   def now(): Millis = Millis(System.currentTimeMillis())
   def newId(): String = Crypto.randomText(nbrOfBytes = 12)
   def newSecret(): String = Crypto.randomText(nbrOfBytes = 24)

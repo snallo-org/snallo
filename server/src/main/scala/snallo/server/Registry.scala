@@ -1,5 +1,6 @@
 package snallo.server
 
+import language.experimental.safe
 import snallo.*
 
 case class Device(id: DeviceId, member: MemberId, key: PublicKey)

@@ -272,7 +272,7 @@ class SnalloServerSuite extends munit.FunSuite:
     @volatile var isBroken = false
     @volatile var problems = Vector.empty[Throwable]
     val env = new Env:
-      export RealEnv.{now, newId}
+      export RealEnv.{now, newId, hash, isSigned}
       def newSecret() = if isBroken then throw IllegalStateException("a bug") else RealEnv.newSecret()
     withServer(dir, env = env, onUnexpected = e => problems :+= e): port =>
       val (alma, eve) = (Client(port), Client(port))
