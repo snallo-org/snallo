@@ -3,6 +3,8 @@ ThisBuild / version      := "0.1.0-SNAPSHOT"
 ThisBuild / scalaVersion := "3.9.0"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all")
 
+lazy val stage = taskKey[File]("Gathers all that is needed to run the server in one directory")
+
 lazy val root = project
   .in(file("."))
   .aggregate(common.jvm, common.js, server, clientCore, clientWeb)
@@ -38,6 +40,12 @@ lazy val server = project
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork         := true,
     Test / testForkedParallel := true, // the suites do not depend on each other, and some of them wait a lot
+    stage := {
+      val target = (ThisBuild / baseDirectory).value / "server" / "target" / "app"
+      IO.delete(target)
+      (Runtime / fullClasspathAsJars).value.map(_.data).foreach(jar => IO.copyFile(jar, target / jar.getName))
+      target
+    },
     // The web client is part of the server, so that the page and the WebSocket have the same address.
     Compile / resourceGenerators += Def.task {
       val linked = (clientWeb / Compile / fullLinkJS / scalaJSLinkerOutputDirectory).value

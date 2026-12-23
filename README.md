@@ -32,8 +32,19 @@ sbt "server/run run"
 ```
 
 The first command prints an invitation link for the first member. The second starts the server at `localhost:8080`, where you open the link, and
-stores everything in the directory `data`. For more, see `sbt "server/run help"`. To change the settings, copy
+stores everything in the directory `data`. For more, see `sbt "server/run help"`. The link works for 7 days.
+To change the settings, copy
 [snallo.conf.example](snallo.conf.example) to `snallo.conf`.
+
+## Build a container
+
+```
+sbt server/stage
+podman build -t snallo .
+```
+
+The first command gathers the program in `server/target/app`. The image has the program and a Java runtime, but no settings
+and no data: see the comments in the [Containerfile](Containerfile).
 
 ## Contributing
 
