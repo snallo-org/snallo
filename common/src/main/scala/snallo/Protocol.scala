@@ -6,6 +6,7 @@ object Protocol:
 
   val MaxTextLength = 4000
   val MaxNameLength = 40
+  val MaxSendIdLength = 64
 
   /** The server never sends more entries than this at a time, even if a client asks for more. */
   val MaxNbrOfItems = 200
@@ -16,6 +17,7 @@ enum ToServer:
   case AcceptInvite(code: InviteCode, key: PublicKey, signature: Signature)
   case SignIn(device: DeviceId, signature: Signature)
   case Invite(name: String)
+  case InviteDevice(member: MemberId)
   case Post(channel: ChannelId, sendId: SendId, content: Content)
   case ReadLatest(channel: ChannelId, maxNbrOfItems: Int)
   case ReadAfter(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)

@@ -5,7 +5,7 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wu
 
 lazy val root = project
   .in(file("."))
-  .aggregate(common.jvm, common.js)
+  .aggregate(common.jvm, common.js, server)
   .settings(publish / skip := true)
 
 /** Data and pure functions, used by the server (JVM) and the clients (JS). */
@@ -20,4 +20,20 @@ lazy val common = crossProject(JVMPlatform, JSPlatform)
   .jvmSettings(
     // Tests that read files, such as the examples in PROTOCOL.md.
     Test / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "common/src/test/scala-jvm",
+  )
+
+lazy val server = project
+  .in(file("server"))
+  .dependsOn(common.jvm)
+  .settings(
+    name := "snallo-server",
+    libraryDependencies ++= Seq(
+      "org.eclipse.jetty"           % "jetty-server"                 % "12.1.16",
+      "org.eclipse.jetty.websocket" % "jetty-websocket-jetty-server" % "12.1.16",
+      "org.slf4j"                   % "slf4j-simple"                 % "2.0.20",
+      "org.scalameta"              %% "munit"                        % "1.3.7" % Test,
+    ),
+    run / fork          := true,
+    run / baseDirectory := (ThisBuild / baseDirectory).value,
+    Test / fork         := true,
   )

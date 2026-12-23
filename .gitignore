@@ -7,3 +7,4 @@ target/
 .scala-build/
 node_modules/
 metals.sbt
+data/

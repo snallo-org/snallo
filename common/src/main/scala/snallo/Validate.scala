@@ -8,3 +8,6 @@ object Validate:
 
   def isNameOk(name: String): Boolean =
     name.nonEmpty && name == name.trim && name.length <= Protocol.MaxNameLength && !name.exists(_.isControl)
+
+  def isSendIdOk(sendId: SendId): Boolean =
+    sendId.value.nonEmpty && sendId.value.length <= Protocol.MaxSendIdLength

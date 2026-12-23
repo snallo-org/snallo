@@ -1,8 +1,8 @@
 # snallo protocol
 
-**Status: version 1, first draft (2026-12-23).** The messages are defined in
+**Status: version 1, first draft (2026-12-23).** It may change without a new version number until alpha is released. The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
-[`Model.scala`](common/src/main/scala/snallo/Model.scala). There is no server or client yet.
+[`Model.scala`](common/src/main/scala/snallo/Model.scala). There is no client yet.
 
 This is how a snallo client talks to the server. The requirements are in
 [snallo-reqt](https://github.com/snallo-org/snallo-reqt).
@@ -19,9 +19,10 @@ This is how a snallo client talks to the server. The requirements are in
 | `type` | Fields | Meaning |
 |---|---|---|
 | `Hello` | `version` | First message. The protocol version of the client. |
-| `AcceptInvite` | `code`, `key`, `signature` | Join with an invitation and the public key of a new device. |
+| `AcceptInvite` | `code`, `key`, `signature` | Use an invitation, with the public key of the new device. |
 | `SignIn` | `device`, `signature` | Sign in with a device that has already joined. |
-| `Invite` | `name` | Create an invitation for a person. |
+| `Invite` | `name` | Create an invitation for a new member. In alpha only an admin may do this. |
+| `InviteDevice` | `member` | Create an invitation for one more device of a member. Members may do this for themselves, and an admin for anyone. |
 | `Post` | `channel`, `sendId`, `content` | Post a message. The same `sendId` again gives no duplicate. |
 | `ReadLatest` | `channel`, `maxNbrOfItems` | Ask for the newest entries. |
 | `ReadAfter` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
@@ -32,6 +33,7 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B"}
 {"type":"SignIn","device":"d1","signature":"q80B"}
 {"type":"Invite","name":"Alma"}
+{"type":"InviteDevice","member":"m1"}
 {"type":"Post","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
 {"type":"ReadLatest","channel":"c1","maxNbrOfItems":50}
 {"type":"ReadAfter","channel":"c1","nr":41,"maxNbrOfItems":50}
@@ -45,7 +47,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
 | `SignedIn` | `member`, `device`, `members`, `channels` | The device is accepted. Who you are, who the members are, and the channels. |
 | `MemberJoined` | `member` | A new member has joined. |
-| `Invited` | `name`, `code` | Answer to `Invite`. |
+| `Invited` | `name`, `code` | Answer to `Invite` and `InviteDevice`: the name of the member, and the code to put in the link. |
 | `Entries` | `channel`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the channel. |
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Post`, and is otherwise null. |
 
@@ -78,7 +80,10 @@ Step by step:
 3. The client sends `AcceptInvite` the first time, and `SignIn` after that. The server checks the signature.
 4. The server answers `SignedIn`. Until then it refuses everything else.
 
-Proposed: ECDSA with the curve P-256 and SHA-256, which both web browsers and the JVM have built in.
+A challenge can be used once. After a failed attempt the client sends `Hello` again to get a new one.
+
+The signature is ECDSA with the curve P-256 and SHA-256, which both web browsers and the JVM have built in. In Web Crypto
+terms, `key` is the public key exported as `spki`, and `signature` is what `sign` returns. Both are written in Base64.
 
 The code of an invitation is placed after `#` in the link. Browsers do not send that part to the server when they
 load the page, so it does not end up in log files.
@@ -100,5 +105,5 @@ If a client is unsure whether a message was sent, it sends it again with the sam
 
 ## Open questions
 
-- How does a member add a second device, or replace a lost one?
+- How does a member withdraw a device that has been lost or stolen?
 - Who may see who has invited whom? In version 1 all members can.
