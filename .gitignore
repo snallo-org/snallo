@@ -1,1 +1,9 @@
 tmp/
+target/
+.bsp/
+.bloop/
+.metals/
+.idea/
+.scala-build/
+node_modules/
+metals.sbt

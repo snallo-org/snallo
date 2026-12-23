@@ -1,0 +1,86 @@
+# snallo protocol
+
+**Status: version 1, first draft (2026-12-23).** The messages are defined in
+[`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
+[`Model.scala`](common/src/main/scala/snallo/Model.scala). There is no server or client yet.
+
+This is how a snallo client talks to the server. The requirements are in
+[snallo-reqt](https://github.com/snallo-org/snallo-reqt).
+
+## Transport
+
+- The client opens a WebSocket to `wss://app.snallo.org/ws`.
+- Every message is one text frame with one JSON object. The field `type` says which message it is.
+- Unknown fields are ignored. A client ignores a message with an unknown `type`. The server answers it with
+  `Refused`.
+
+## Client to server (`ToServer`)
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `Hello` | `version` | First message. The protocol version of the client. |
+| `AcceptInvite` | `code`, `key`, `signature` | Join with an invitation and the public key of a new device. |
+| `SignIn` | `device`, `signature` | Sign in with a device that has already joined. |
+| `Invite` | `name` | Create an invitation for a person. |
+| `Say` | `channel`, `sendId`, `content` | Post a message. The same `sendId` again gives no duplicate. |
+| `ReadAfter` | `channel`, `nr` | Ask for all entries after number `nr`. 0 gives everything. |
+
+```json
+{"type":"Hello","version":1}
+{"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B"}
+{"type":"SignIn","device":"d1","signature":"q80B"}
+{"type":"Invite","name":"Alma"}
+{"type":"Say","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
+{"type":"ReadAfter","channel":"c1","nr":41}
+```
+
+## Server to client (`ToClient`)
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
+| `SignedIn` | `member`, `device`, `members`, `channels` | The device is accepted. Who you are, who the members are, and the channels. |
+| `MemberJoined` | `member` | A new member has joined. |
+| `Invited` | `name`, `code` | Answer to `Invite`. |
+| `Entries` | `channel`, `entries` | New entries, or the answer to `ReadAfter`. |
+| `Refused` | `reason` | The last message was not accepted. |
+
+```json
+{"type":"Welcome","version":1,"challenge":"9fQz"}
+{"type":"SignedIn","member":"m1","device":"d1","members":[{"id":"m1","name":"Alma","invitedBy":null}],"channels":[{"id":"c1","name":"family"}]}
+{"type":"MemberJoined","member":{"id":"m2","name":"Bo","invitedBy":"m1"}}
+{"type":"Invited","name":"Bo","code":"kX3v"}
+{"type":"Entries","channel":"c1","entries":[{"nr":42,"event":{"type":"Posted","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}]}
+{"type":"Refused","reason":"BadInvite"}
+```
+
+## Signing in
+
+1. The client sends `Hello`, and the server answers `Welcome` with a challenge.
+2. The client signs the text `snallo-1:` followed by the challenge, with the private key of the device. The private
+   key never leaves the device.
+3. The client sends `AcceptInvite` the first time, and `SignIn` after that. The server checks the signature.
+4. The server answers `SignedIn`. Until then it refuses everything else.
+
+Proposed: ECDSA with the curve P-256 and SHA-256, which both web browsers and the JVM have built in.
+
+The code of an invitation is placed after `#` in the link. Browsers do not send that part to the server when they
+load the page, so it does not end up in log files.
+
+## Coming back after a break
+
+Entries in a channel are numbered 1, 2, 3 and so on. A client remembers the last number it has seen, and sends
+`ReadAfter` with that number when it is connected again. If it is unsure whether a message was sent, it sends it again
+with the same `sendId`.
+
+## Changing the protocol
+
+- Names in the code are names in the JSON, so renaming a case or a field changes the protocol.
+- The tests read the JSON examples in this file. Each message type must have an example, and it must be written
+  exactly as the code writes it.
+- `version` is increased when a change would stop older clients or servers from working.
+
+## Open questions
+
+- How does a member add a second device, or replace a lost one?
+- How large may a history be before it has to be sent in parts?
