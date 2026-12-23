@@ -45,8 +45,7 @@ someone has committed since; read `git log` too.
 - The language of the web client. All texts are in English, in `Texts.scala`.
 - Dialogs in the web client do not keep the keyboard focus inside.
 - Withdrawing a device that has been lost or stolen.
-- A time limit for invitations, and a limit for the number of attempts and connections from one place. Decide before the
-  server can be reached from the internet.
+- A limit for the number of connections in total. There is one for each address.
 - Protection against accidental renaming in `Change`, which is stored on disk.
 - `Json.scala` is not in safe mode: the macro of uPickle 4.4.3 throws a `MatchError` there (`macros.scala:480`).
 - Characters and emojis: see `req/open` in snallo-reqt.

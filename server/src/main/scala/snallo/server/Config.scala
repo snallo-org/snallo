@@ -9,12 +9,15 @@ import java.nio.file.{Files, InvalidPathException, Path}
   * @param url     where members find the web client, for example https://app.snallo.org
   * @param host    the network address to listen on
   * @param dataDir the directory where everything is stored
+  * @param isBehindProxy true if everyone comes through a proxy, which tells where they come from in X-Forwarded-For. Then
+  *                      nobody else may be able to reach the port, since they could say that they are anyone.
   */
 case class Config(
   url: String = "http://localhost:8080",
   host: String = "127.0.0.1",
   port: Int = 8080,
   dataDir: Path = Path.of("data"),
+  isBehindProxy: Boolean = false,
 ):
 
   /** Web pages from other places than this may not connect. Written as web browsers do: in small letters, and without the
@@ -68,6 +71,8 @@ object Config:
         .toRight(s"$name is not a number from 0 to 65535: $value")
     case "server.dataDir" =>
       path(value).map(p => config.copy(dataDir = p)).toRight(s"$name is not a directory name: $value")
+    case "server.isBehindProxy" =>
+      value.toBooleanOption.map(b => config.copy(isBehindProxy = b)).toRight(s"$name is not true or false: $value")
     case _ => Left(s"unknown setting: $name")
 
   private def read(path: Path): Either[String, String] =

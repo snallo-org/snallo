@@ -7,8 +7,9 @@ class CoreSuite extends munit.FunSuite:
 
   /** A server without network and files. It remembers what has been saved, and sends messages to nowhere. */
   private class Fixture:
-    private var count = 0
-    private def next(): Int = { count += 1; count }
+    private var count = 0L
+    def wait(days: Double): Unit = count += (days * 24 * 60 * 60 * 1000).toLong
+    private def next(): Long = { count += 1; count }
     private val core = Core(new Env:
       export Crypto.{hash, isSigned}
       def now() = Millis(next())
@@ -111,6 +112,18 @@ class CoreSuite extends munit.FunSuite:
     val c = f.connect()
     // Someone else who knows both the code and the public key of the phone, but not the private key.
     isFailed(f.answers(c, ToServer.AcceptInvite(code, phone.key, TestDevice().sign(f.challenge(c)))), BadSignature)
+
+  test("inviteLink: an invitation can be used for a week, but a device that has joined is not affected"):
+    val f = Fixture()
+    val (used, inTime, tooLate) = (f.invite(InviteFor.NewMember("Alma", None)), f.invite(InviteFor.NewMember("Bo", None)), f.invite(InviteFor.NewMember("Cai", None)))
+    val phone = TestDevice()
+    f.accept(used, phone)
+    f.wait(days = 6.99)
+    f.accept(inTime, TestDevice())
+    f.wait(days = 0.02)
+    val (c, d) = (f.connect(), TestDevice())
+    isFailed(f.answers(c, ToServer.AcceptInvite(tooLate, d.key, d.sign(f.challenge(c)))), BadInvite)
+    f.accept(used, phone)
 
   test("inviteLink: a failed signature does not use up the invitation"):
     val f = Fixture()

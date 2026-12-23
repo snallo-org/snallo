@@ -68,8 +68,14 @@ This is how a snallo client talks to the server. The requirements are in
 | The text of a message | 4000 UTF-16 units |
 | A name | 40 UTF-16 units |
 | `sendId` | 64 UTF-16 units |
+| Age of an invitation | 7 days |
+| Connections from one address at the same time | 20 |
+| Failed attempts to sign in from one address | 10 in a minute |
 | Entries in one answer | 200 |
 | A whole message to the server | 32 KiB, and 20 levels of nested JSON |
+
+An address that has reached one of the limits for addresses gets the HTTP status 429 when it tries to connect. After the tenth
+failed attempt the connection is also closed. All IPv6 addresses with the same first 64 bits count as one address.
 
 A message to the server that is larger than 32 KiB is not answered: the connection is closed. The connection is also closed
 after `Failed` with `WrongVersion`, when a client has not signed in after 60 seconds, and when it has neither sent anything

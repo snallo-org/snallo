@@ -14,13 +14,14 @@ class SnalloServerSuite extends munit.FunSuite:
 
   private val http = HttpClient.newHttpClient()
 
-  private class Client(port: Int, origin: Option[String] = None) extends WebSocket.Listener:
+  private class Client(port: Int, origin: Option[String] = None, from: Option[String] = None) extends WebSocket.Listener:
     /** False for a client that is still connected but takes no more notice, like a phone that has lost its network. */
     @volatile var isListening = true
     private val received = LinkedBlockingQueue[String]()
     private val text = StringBuilder()
     private val builder = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
     origin.foreach(builder.header("Origin", _))
+    from.foreach(builder.header("X-Forwarded-For", _))
     val socket: WebSocket = builder.buildAsync(URI.create(s"ws://127.0.0.1:$port/ws"), this).get(10, TimeUnit.SECONDS)
 
     override def onText(ws: WebSocket, data: CharSequence, last: Boolean): CompletionStage[?] =
@@ -61,7 +62,7 @@ class SnalloServerSuite extends munit.FunSuite:
       Files.delete(dir),
   )
 
-  private def config(dir: Path) = Config(url = "https://app.example.org", port = 0, dataDir = dir)
+  private def config(dir: Path) = Config(isBehindProxy = true, url = "https://app.example.org", port = 0, dataDir = dir)
 
   private def withServer[A](
     dir: Path,
@@ -211,6 +212,39 @@ class SnalloServerSuite extends munit.FunSuite:
       Thread.sleep(1000)
       val growth = (usedMemory() - before) / 1_000_000
       assert(growth < 150, s"$growth MB") // all the answers together are 700 MB
+
+  private def status(connect: => Any): Int =
+    intercept[ExecutionException](connect).getCause match
+      case e: WebSocketHandshakeException => e.getResponse.statusCode
+      case other => fail(s"unexpected: $other")
+
+  directories.test("tooManyConnections: one address cannot use up the server, and others are not affected"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir, SnalloServer.Limits(connectionsPerPlace = 3)): port =>
+      val greedy = Seq.fill(3)(Client(port, from = Some("192.0.2.1")))
+      greedy.foreach(_.challenge())
+      // What the client says itself comes first, and what the proxy adds comes last.
+      assertEquals(status(Client(port, from = Some("198.51.100.7, 192.0.2.1"))), 429)
+      Client(port, from = Some("198.51.100.7")).accept(code, TestDevice())
+      greedy.head.socket.abort()
+      TestBrowser.waitUntil("there is room again"):
+        try { Client(port, from = Some("192.0.2.1")).challenge(); true } catch case _: ExecutionException => false
+
+  directories.test("tooManyAttempts: someone who guesses has to wait, and others are not affected"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir, SnalloServer.Limits(failuresPerPlace = 3, failurePeriod = Duration.ofSeconds(2))): port =>
+      val from = Some("2001:db8:1:2::1")
+      val (inside, eve, device) = (Client(port, from = from), Client(port, from = from), TestDevice())
+      inside.accept(code, TestDevice())
+      for _ <- 1 to 3 do
+        val answer = eve.ask(ToServer.AcceptInvite(InviteCode("guess"), device.key, device.sign(eve.challenge())))
+        assertEquals(answer, ToClient.Failed(Reason.BadInvite, None))
+      assertEquals(eve.nextRaw(), "closed")
+      assertEquals(status(Client(port, from = Some("2001:db8:1:2:ffff::9"))), 429) // the same home
+      Client(port, from = Some("2001:db8:1:3::1")).challenge()
+      assert(inside.ask(ToServer.Invite("Bo")).isInstanceOf[ToClient.Invited]) // a member who is in stays in
+      Thread.sleep(2100)
+      Client(port, from = from).challenge()
 
   directories.test("familyChannel: many clients that write at the same time all get everything, in the same order"): dir =>
     val code = inviteAdmin(dir, "Alma")

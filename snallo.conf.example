@@ -10,3 +10,7 @@ server.port=8080
 
 # The directory where everything is stored.
 server.dataDir=data
+
+# Set this to true if everyone comes through a proxy, such as Caddy, that tells in X-Forwarded-For where they come from.
+# Then make sure that nobody can reach the port in any other way, since they could pretend to come from anywhere.
+server.isBehindProxy=false

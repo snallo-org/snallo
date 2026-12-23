@@ -3,7 +3,7 @@ package snallo.server
 import snallo.*
 import snallo.Json.given
 import org.eclipse.jetty.http.{HttpHeader, HttpStatus}
-import org.eclipse.jetty.server.{Response, Server, ServerConnector}
+import org.eclipse.jetty.server.{Request, Response, Server, ServerConnector}
 import org.eclipse.jetty.util.thread.VirtualThreadPool
 import org.eclipse.jetty.websocket.api.{Callback, Session, StatusCode}
 import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
@@ -32,20 +32,22 @@ class SnalloServer(
   import SnalloServer.*
 
   private enum Input:
-    case Opened(id: ConnectionId, session: Session)
+    case Opened(id: ConnectionId, session: Session, place: Visitors.Place)
     case Received(id: ConnectionId, json: String)
     case Answered(id: ConnectionId) // a ping
     case Closed(id: ConnectionId)
     case Tick
     case Stop
 
-  private class Client(val session: Session):
+  private class Client(val session: Session, val place: Visitors.Place):
     val openedAt: Long = System.nanoTime()
     var heardAt: Long = openedAt
 
   private val inputs  = Concurrent.MutableFifoSeq[Input]()
   private val stopped = Concurrent.MutableLatch()
   private val nextNr  = java.util.concurrent.atomic.AtomicLong(1)
+
+  private val visitors = Visitors(limits.connectionsPerPlace, limits.failuresPerPlace, limits.failurePeriod)
 
   private val jetty = Server(VirtualThreadPool())
   private val connector = ServerConnector(jetty)
@@ -78,32 +80,44 @@ class SnalloServer(
       container.addMapping("/ws", (request, response, callback) =>
         // Web browsers always say which page a connection comes from. Other clients do not have to.
         val origin = Option(request.getHeaders.get(HttpHeader.ORIGIN))
-        if origin.forall(_ == config.origin) then Listener()
-        else
-          Response.writeError(request, response, callback, HttpStatus.FORBIDDEN_403)
+        val place = placeOf(request)
+        def refuse(status: Int): Null =
+          Response.writeError(request, response, callback, status)
           null
+        if !origin.forall(_ == config.origin) then refuse(HttpStatus.FORBIDDEN_403)
+        else if !visitors.isWelcome(place) then refuse(HttpStatus.TOO_MANY_REQUESTS_429)
+        else Listener(place)
       )
     )
     handler.setHandler(WebClientHandler(config.origin)) // for everything that is not a WebSocket
     handler
 
+  private def placeOf(request: Request): Visitors.Place =
+    val forwarded = Option.when(config.isBehindProxy)(request.getHeaders.getValuesList("X-Forwarded-For"))
+      .filterNot(_.isEmpty).map(_.getLast)
+    Visitors.Place.of(Request.getRemoteAddr(request), forwarded)
+
   /** Runs in threads owned by Jetty, so it only puts things in the queue. The next message is not read until this one is
     * taken care of (see `demand` below), so a client cannot fill the queue.
     */
-  private class Listener extends Session.Listener.Abstract:
+  private class Listener(place: Visitors.Place) extends Session.Listener.Abstract:
     private val id = ConnectionId(nextNr.getAndIncrement())
     override def onWebSocketOpen(session: Session): Unit =
       super.onWebSocketOpen(session)
-      inputs.put(Input.Opened(id, session))
+      // Asked again here, since many can have been let in at the same moment.
+      if visitors.enter(place, id) then inputs.put(Input.Opened(id, session, place)) else session.disconnect()
     override def onWebSocketText(json: String): Unit = inputs.put(Input.Received(id, json))
     override def onWebSocketPong(payload: ByteBuffer): Unit = inputs.put(Input.Answered(id))
     override def onWebSocketBinary(payload: ByteBuffer, callback: Callback): Unit =
       callback.succeed()
       getSession.close(StatusCode.BAD_DATA, "text only", Callback.NOOP)
     override def onWebSocketClose(code: Int, reason: String, callback: Callback): Unit =
-      inputs.put(Input.Closed(id))
+      left()
       callback.succeed()
-    override def onWebSocketError(cause: Throwable): Unit = inputs.put(Input.Closed(id))
+    override def onWebSocketError(cause: Throwable): Unit = left()
+    private def left(): Unit =
+      visitors.leave(place, id)
+      inputs.put(Input.Closed(id))
 
   /** The only place where the state changes. */
   private def ownState(): Unit =
@@ -124,6 +138,7 @@ class SnalloServer(
       case _: (Effect.SaveChange | Effect.SaveEntry) => ()
 
     def tick(): Unit =
+      visitors.tidy()
       for (id, client) <- clients do
         val isSignedIn = state.connections.get(id).exists(_.device.isDefined)
         val now = System.nanoTime()
@@ -134,9 +149,9 @@ class SnalloServer(
         else client.session.sendPing(ByteBuffer.allocate(0), Callback.NOOP) // keeps the connection open
 
     def handle(input: Input): Unit = input match
-      case Input.Opened(id, session) =>
+      case Input.Opened(id, session, place) =>
         session.setMaxOutgoingFrames(MaxWaitingMessages)
-        clients(id) = Client(session)
+        clients(id) = Client(session, place)
         state = core.opened(state, id)
         session.demand()
       case Input.Received(id, json) =>
@@ -150,7 +165,10 @@ class SnalloServer(
         for client <- clients.get(id) do
           client.heardAt = System.nanoTime()
           effects.lift(lastAnswer) match
-            case Some(Effect.Send(_, message)) => send(client.session, Json.encode(message), whenSent = client.session.demand())
+            case Some(Effect.Send(_, message)) =>
+              val mayGoOn = !isFailedSignIn(message) || visitors.mayTryAgain(client.place)
+              send(client.session, Json.encode(message),
+                whenSent = if mayGoOn then client.session.demand() else client.session.disconnect())
             case _                             => client.session.demand()
       case Input.Answered(id) =>
         for client <- clients.get(id) do
@@ -170,7 +188,7 @@ class SnalloServer(
         case NonFatal(e) =>
           onUnexpected(e)
           input match
-            case Input.Opened(_, session) => session.disconnect()
+            case Input.Opened(_, session, _) => session.disconnect()
             case Input.Received(id, _)    => clients.get(id).foreach(_.session.disconnect())
             case _                        => ()
 
@@ -181,6 +199,10 @@ class SnalloServer(
         input = inputs.takeOrWait()
     catch case e: Throwable => onFatal(e) // could not save, or something is wrong with the JVM, such as no memory left
     finally stopped.setTrue()
+
+  private def isFailedSignIn(message: ToClient): Boolean = message match
+    case ToClient.Failed(Reason.BadInvite | Reason.UnknownDevice | Reason.BadSignature, _) => true
+    case _                                                                                 => false
 
   // Jetty does not throw exceptions when a connection turns out to be closed. It tells the callback instead.
 
@@ -201,9 +223,14 @@ object SnalloServer:
   /** @param tick   how often the server checks that clients are still there
     * @param idle   a client that has not been heard from for this long is disconnected
     * @param signIn a client that has not signed in after this long is disconnected
+    * @param connectionsPerPlace how many connections there can be from one address at the same time
+    * @param failuresPerPlace    after this many failed attempts to sign in during `failurePeriod`, an address has to wait
     */
   case class Limits(
     tick: Duration = Duration.ofSeconds(25),
     idle: Duration = Duration.ofSeconds(75),
     signIn: Duration = Duration.ofSeconds(60),
+    connectionsPerPlace: Int = 20,
+    failuresPerPlace: Int = 10,
+    failurePeriod: Duration = Duration.ofMinutes(1),
   )

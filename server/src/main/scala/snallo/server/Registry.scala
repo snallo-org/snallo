@@ -10,6 +10,10 @@ enum InviteFor:
   case NewMember(name: String, invitedBy: Option[MemberId])
   case NewDevice(member: MemberId)
 
+/** An invitation that has not been used, and when it was created. */
+case class OpenInvite(inviteFor: InviteFor, at: Millis):
+  def isTooOld(now: Millis): Boolean = now.value - at.value > Protocol.InviteDays * 24L * 60 * 60 * 1000
+
 /** Something that has changed among members, devices, invitations and channels. This is what is stored on disk.
   * The code of an invitation is never stored, only a hash of it.
   */
@@ -23,7 +27,7 @@ enum Change:
 case class Registry(
   members: Map[MemberId, Member] = Map.empty,
   devices: Map[DeviceId, Device] = Map.empty,
-  openInvites: Map[String, InviteFor] = Map.empty,
+  openInvites: Map[String, OpenInvite] = Map.empty,
   usedInvites: Map[String, DeviceId] = Map.empty,
   channels: Map[ChannelId, Channel] = Map.empty,
 ):
@@ -32,8 +36,8 @@ case class Registry(
   def updated(change: Change): Registry = change match
     case ChannelCreated(channel, _) =>
       copy(channels = channels + (channel.id -> channel))
-    case InviteCreated(codeHash, inviteFor, _) =>
-      copy(openInvites = openInvites + (codeHash -> inviteFor))
+    case InviteCreated(codeHash, inviteFor, at) =>
+      copy(openInvites = openInvites + (codeHash -> OpenInvite(inviteFor, at)))
     case MemberJoined(codeHash, member, device, _) =>
       copy(
         members = members + (member.id -> member),

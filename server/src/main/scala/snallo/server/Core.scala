@@ -74,9 +74,9 @@ class Core(env: Env):
           case None =>
             orFailed(used, from):
               for
-                inviteFor <- state.registry.openInvites.get(codeHash).toRight(BadInvite)
-                _         <- check(env.isSigned(challenge, key, signature), BadSignature)
-              yield join(used, from, codeHash, inviteFor, key)
+                invite <- state.registry.openInvites.get(codeHash).filterNot(_.isTooOld(env.now())).toRight(BadInvite)
+                _      <- check(env.isSigned(challenge, key, signature), BadSignature)
+              yield join(used, from, codeHash, invite.inviteFor, key)
 
       case (SignIn(id, signature), Some(challenge)) =>
         orFailed(used, from):

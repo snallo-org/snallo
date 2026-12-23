@@ -13,6 +13,9 @@ object Protocol:
   /** The server never sends more entries than this at a time, even if a client asks for more. */
   val MaxNbrOfItems = 200
 
+  /** An invitation can be used for this long. */
+  val InviteDays = 7
+
   /** What a device signs. The prefix makes the signature useless for anything else than signing in to snallo. */
   def textToSign(challenge: Challenge): String = s"snallo-1:${challenge.value}"
 

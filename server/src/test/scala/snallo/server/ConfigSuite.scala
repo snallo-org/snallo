@@ -12,11 +12,11 @@ class ConfigSuite extends munit.FunSuite:
     val example = Files.readString(Seq("snallo.conf.example", "../snallo.conf.example").map(Path.of(_)).find(Files.exists(_)).get)
     assertEquals(Config.parse(example), Right(Config()))
     val names = example.linesIterator.filter(_.startsWith("server.")).map(_.takeWhile(_ != '=')).toSet
-    assertEquals(names, Set("server.url", "server.host", "server.port", "server.dataDir"))
+    assertEquals(names, Set("server.url", "server.host", "server.port", "server.dataDir", "server.isBehindProxy"))
 
   test("configureServer: all settings can be changed"):
-    val text = "server.url = https://app.example.org\r\nserver.host=0.0.0.0\r\nserver.port=9000\r\nserver.dataDir=/srv/a=b"
-    assertEquals(Config.parse(text), Right(Config("https://app.example.org", "0.0.0.0", 9000, Path.of("/srv/a=b"))))
+    val text = "server.url = https://app.example.org\r\nserver.host=0.0.0.0\r\nserver.port=9000\r\nserver.dataDir=/srv/a=b\nserver.isBehindProxy=true"
+    assertEquals(Config.parse(text), Right(Config("https://app.example.org", "0.0.0.0", 9000, Path.of("/srv/a=b"), isBehindProxy = true)))
 
   test("wrongSetting: the message says which setting is wrong, and where"):
     for (text, expected) <- Seq(
@@ -24,6 +24,7 @@ class ConfigSuite extends munit.FunSuite:
       "# hi\nserver.port=many"           -> "line 2: server.port is not a number from 0 to 65535: many",
       "server.port=65536"                -> "line 1: server.port is not a number from 0 to 65535: 65536",
       "server.port="                     -> "line 1: server.port is not a number from 0 to 65535: ",
+      "server.isBehindProxy=yes"         -> "line 1: server.isBehindProxy is not true or false: yes",
       "server.host="                     -> "line 1: server.host is empty",
       "server.dataDir="                  -> "line 1: server.dataDir is not a directory name: ",
       "server.port=1\nserver.port=1"     -> "line 2: server.port is set more than once",

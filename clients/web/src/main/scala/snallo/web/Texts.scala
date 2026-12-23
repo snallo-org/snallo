@@ -1,6 +1,6 @@
 package snallo.web
 
-import snallo.Reason
+import snallo.{Protocol, Reason}
 import snallo.client.{Link, Notice}
 
 /** Everything the web client says, gathered here so that it is easy to improve or translate. */
@@ -20,7 +20,7 @@ object Texts:
   val TryAgain          = "Try again"
 
   def refused(reason: Reason): (String, String) = reason match
-    case Reason.BadInvite    => ("This link cannot be used", "It has already been used, or it is not complete. Ask for a new one.")
+    case Reason.BadInvite    => ("This link cannot be used", "It has already been used, it is too old, or it is not complete. Ask for a new one.")
     case Reason.WrongVersion => ("There is a new version of snallo", "Load the page again to get it.")
     case _                   => ("snallo does not recognize this device", "Ask for a new link, and open it in this web browser.")
 
@@ -38,7 +38,7 @@ object Texts:
   val CreateLink    = "Create link"
 
   def linkFor(name: String)    = s"Link for $name"
-  def linkHow(name: String)    = s"Send it only to $name. It works once, and whoever opens it first gets in as $name. It is not shown again."
+  def linkHow(name: String)    = s"Send it only to $name. It works once, within ${Protocol.InviteDays} days, and whoever opens it first gets in as $name. It is not shown again."
   val Copy   = "Copy"
   val Copied = "Copied"
   val Share  = "Share"
