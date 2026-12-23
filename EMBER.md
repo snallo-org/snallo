@@ -17,14 +17,16 @@ someone has committed since; read `git log` too.
 ## State
 
 - `common/` and `server/` are built and have been reviewed by the founder. After that review: settings in `snallo.conf`,
-  `AcceptInvite` can be sent again, and the server hands out the web client.
-- `clients/core/` and `clients/web/` are built, and tested in Chrome on localhost. The founder has not seen them yet.
-- Nothing is deployed.
+  `AcceptInvite` can be sent again, the server hands out the web client, and fixes after a review by two agents.
+- `clients/core/` and `clients/web/` are built, tested in Chrome on localhost, and reviewed by an agent. All findings of both
+  reviews are fixed. The founder has not seen the client yet.
+- Nothing is deployed. Nothing has been tried on a real phone.
 
 ## Next
 
-1. **Review with fresh eyes**, by agents that get the code and the requirements but no conclusions. Check every finding.
-2. The founder tries the web client, see README.md.
+1. The founder tries the web client, see README.md.
+2. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
+   the web client), and is the key still there after some days? It needs HTTPS, so after deployment.
 3. A `Containerfile`, and then deployment, together with the founder.
 
 ## Good to know for the client
@@ -40,6 +42,8 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
+- The language of the web client. All texts are in English, in `Texts.scala`.
+- Dialogs in the web client do not keep the keyboard focus inside.
 - Withdrawing a device that has been lost or stolen.
 - A time limit for invitations, and a limit for the number of attempts and connections from one place. Decide before the
   server can be reached from the internet.
