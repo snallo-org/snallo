@@ -2,7 +2,6 @@ package snallo.server
 
 import java.net.URI
 import java.nio.file.Path
-import scala.util.Try
 
 /** @param url where members find the web client, for example https://app.snallo.org */
 case class Config(host: String, port: Int, dataDir: Path, url: String):
@@ -22,7 +21,11 @@ object Config:
     val port = env.getOrElse("SNALLO_PORT", "8080")
     for
       p <- port.toIntOption.filter(p => p >= 0 && p <= 65535).toRight(s"SNALLO_PORT is not a port: $port")
-      _ <- Try(URI.create(url)).toOption
+      _ <- parse(url)
         .filter(u => Set("http", "https").contains(u.getScheme) && u.getRawAuthority != null)
         .toRight(s"SNALLO_URL is not a web address: $url")
     yield Config(env.getOrElse("SNALLO_HOST", "127.0.0.1"), p, Path.of(env.getOrElse("SNALLO_DATA", "data")), url)
+
+  private def parse(url: String): Option[URI] =
+    try Some(URI.create(url))
+    catch case _: IllegalArgumentException => None

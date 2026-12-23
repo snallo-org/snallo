@@ -161,6 +161,10 @@ class CoreSuite extends munit.FunSuite:
       (other.key, other.sign),
       (PublicKey("not base64!"), _ => Signature("x")),
       (PublicKey(""), _ => Signature("")),
+      (PublicKey("AAAA"), _ => Signature("AAAA")),
+      (PublicKey(TestDevice().key.value.take(40)), _ => Signature("AAAA")),
+      (TestDevice().key, _ => Signature("not base64!")),
+      (TestDevice().key, _ => Signature("AAAA")),
     ) do
       val c = f.connect()
       isFailed(f.answers(c, ToServer.AcceptInvite(code, key, sign(f.challenge(c)))), BadSignature)

@@ -10,16 +10,24 @@ import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
 import java.nio.ByteBuffer
 import java.time.Duration
 import scala.collection.mutable
-import scala.util.Try
+import scala.util.control.NonFatal
 
 /** Connects the core to the network and the disk.
   *
   * Everything that happens is put in a queue, and one single thread takes it from there. Only that thread touches the
   * state and the files, so nothing else has to be protected from other threads.
   *
-  * @param onFatal called if the server cannot go on, for example when the disk is full
+  * @param onUnexpected called when something went wrong for one client, and the server goes on for the others
+  * @param onFatal      called when the server cannot go on, for example when the disk is full
   */
-class SnalloServer(config: Config, store: StateStore, env: Env, limits: SnalloServer.Limits, onFatal: Throwable => Unit):
+class SnalloServer(
+  config: Config,
+  store: StateStore,
+  env: Env,
+  limits: SnalloServer.Limits,
+  onUnexpected: Throwable => Unit,
+  onFatal: Throwable => Unit,
+):
   import SnalloServer.*
 
   private enum Input:
@@ -97,55 +105,73 @@ class SnalloServer(config: Config, store: StateStore, env: Env, limits: SnalloSe
     val clients = mutable.Map.empty[ConnectionId, Client]
     var state = initial
 
-    def perform(effect: Effect): Unit = effect match
-      case Effect.SaveChange(change)         => store.save(change)
-      case Effect.SaveEntry(channel, entry)  => store.save(channel, entry)
-      case Effect.Send(to, message)          => clients.get(to).foreach(c => send(c.session, Json.encode(message)))
-      case Effect.Close(id)                  => clients.get(id).foreach(c => close(c.session))
+    def save(effect: Effect): Unit =
+      try effect match
+        case Effect.SaveChange(change)        => store.save(change)
+        case Effect.SaveEntry(channel, entry) => store.save(channel, entry)
+        case _: (Effect.Send | Effect.Close)  => ()
+      catch case NonFatal(e) => throw CannotSave(e)
+
+    def tell(effect: Effect): Unit = effect match
+      case Effect.Send(to, message)                    => clients.get(to).foreach(c => send(c.session, Json.encode(message)))
+      case Effect.Close(id)                            => clients.get(id).foreach(c => close(c.session))
+      case _: (Effect.SaveChange | Effect.SaveEntry) => ()
 
     def tick(): Unit =
       for (id, client) <- clients do
         val isSignedIn = state.connections.get(id).exists(_.device.isDefined)
         val age = System.nanoTime() - client.openedAt
         if !isSignedIn && age > limits.signIn.toNanos then close(client.session)
-        else Try(client.session.sendPing(ByteBuffer.allocate(0), Callback.NOOP)) // keeps the connection open
+        else client.session.sendPing(ByteBuffer.allocate(0), Callback.NOOP) // keeps the connection open
 
     def handle(input: Input): Unit = input match
       case Input.Opened(id, session) =>
         session.setMaxOutgoingFrames(MaxWaitingMessages)
         clients(id) = Client(session, System.nanoTime())
         state = core.opened(state, id)
-        demand(session)
+        session.demand()
       case Input.Received(id, json) =>
         val (next, effects) = core.receive(state, id, Json.decode[ToServer](json))
+        effects.foreach(save)
         state = next
-        effects.foreach(perform)
-        clients.get(id).foreach(c => demand(c.session))
+        effects.foreach(tell)
+        clients.get(id).foreach(_.session.demand())
       case Input.Closed(id) =>
         clients.remove(id)
         state = core.closed(state, id)
       case Input.Tick => tick()
       case Input.Stop => ()
 
+    /** An unexpected error in a message must not disturb anyone but the client that sent it. */
+    def handleOrDisconnect(input: Input): Unit =
+      try handle(input)
+      catch
+        case e: CannotSave => throw e
+        case NonFatal(e) =>
+          onUnexpected(e)
+          input match
+            case Input.Opened(_, session) => session.disconnect()
+            case Input.Received(id, _)    => clients.get(id).foreach(_.session.disconnect())
+            case _                        => ()
+
     try
       var input = inputs.takeOrWait()
       while input != Input.Stop do
-        handle(input)
+        handleOrDisconnect(input)
         input = inputs.takeOrWait()
-    catch case e: Throwable => onFatal(e) // the state may differ from what is on disk, so do not go on
+    catch case e: Throwable => onFatal(e) // could not save, or something is wrong with the JVM, such as no memory left
     finally stopped.setTrue()
+
+  // Jetty does not throw exceptions when a connection turns out to be closed. It tells the callback instead.
 
   /** A client that is too slow, so that too many messages wait to be sent, is disconnected. It can then connect again
     * and ask for what it has missed.
     */
   private def send(session: Session, json: String): Unit =
-    try session.sendText(json, Callback.from(() => (), _ => session.disconnect()))
-    catch case _: Exception => session.disconnect()
+    session.sendText(json, Callback.from(() => (), _ => session.disconnect()))
 
   private def close(session: Session): Unit =
-    Try(session.close(StatusCode.NORMAL, "", Callback.NOOP))
-
-  private def demand(session: Session): Unit = Try(session.demand())
+    session.close(StatusCode.NORMAL, "", Callback.NOOP)
 
 object SnalloServer:
   /** The longest text, where each character is written in the longest way, fits with a margin. */

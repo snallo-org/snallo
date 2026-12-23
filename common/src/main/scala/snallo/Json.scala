@@ -1,6 +1,6 @@
 package snallo
 
-import scala.util.Try
+import upickle.core.TraceVisitor.TraceException
 
 /** How the data model and the protocol are written as JSON. Names in the code are names in the JSON:
   * renaming a case or a field changes the protocol. The tests compare with the examples in PROTOCOL.md.
@@ -35,7 +35,9 @@ object Json extends upickle.AttributeTagged:
   def encode[A: Writer](a: A): String = write(a)
 
   /** None if the text is not a valid A, for example a message type from a newer version. */
-  def decode[A: Reader](json: String): Option[A] = Try(read[A](json)).toOption.filterNot(hasNull)
+  def decode[A: Reader](json: String): Option[A] =
+    try Some(read[A](json)).filterNot(hasNull)
+    catch case _: TraceException => None // uPickle wraps everything that can be wrong with the text in this
 
   /** uPickle reads a JSON null as a Scala null for any type, so we have to look for it ourselves. */
   private def hasNull(a: Any): Boolean = a match

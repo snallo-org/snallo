@@ -22,6 +22,9 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
   important one in the file (`Core.scala`). A small first letter when the file collects several that are equally
   important (`model.scala`). Never a hyphen, since file names can end up in the names of generated classes.
 - Save first, then tell. If saving fails, the server stops, since the state in memory may differ from the disk.
+- Catch specific exceptions, close to where they are thrown. Do not use `Try`, since it also hides bugs. The only place that
+  catches everything is the loop of the owner thread in `SnalloServer`: it disconnects the client and goes on.
+- Never write what members have written to the log. Use `Problem.describe`.
 
 ## Good to know
 
@@ -31,6 +34,7 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
 - An enum case without parameters is written as a plain string. Give each protocol message at least one field.
 - Renaming a case or a field changes the protocol and the files on disk. The tests compare with the examples in
   `PROTOCOL.md`, but there is no such protection yet for `Change` in `Registry.scala`.
+- Jetty does not throw when a closed connection is used. The callback is told instead.
 - Jetty: a listener has to ask for each message with `demand`. We do that after a message is handled, so a client cannot
   fill the queue.
 - When searching and replacing, use `git grep`, so that `target/` is left alone.

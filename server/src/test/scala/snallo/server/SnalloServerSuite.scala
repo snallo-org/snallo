@@ -58,12 +58,17 @@ class SnalloServerSuite extends munit.FunSuite:
 
   private def config(dir: Path) = Config("127.0.0.1", 0, dir, "https://app.example.org")
 
-  private def withServer[A](dir: Path, limits: SnalloServer.Limits = SnalloServer.Limits())(use: Int => A): A =
+  private def withServer[A](
+    dir: Path,
+    limits: SnalloServer.Limits = SnalloServer.Limits(),
+    env: Env = RealEnv,
+    onUnexpected: Throwable => Unit = throw _,
+  )(use: Int => A): A =
     val eventStore = EventStore(dir)
     val store = StateStore(eventStore)
     Admin(store, RealEnv).createFamilyChannelIfMissing()
     @volatile var fatal = Option.empty[Throwable]
-    val server = SnalloServer(config(dir), store, RealEnv, limits, onFatal = e => fatal = Some(e))
+    val server = SnalloServer(config(dir), store, env, limits, onUnexpected, onFatal = e => fatal = Some(e))
     server.start()
     try use(server.port)
     finally
@@ -197,7 +202,7 @@ class SnalloServerSuite extends munit.FunSuite:
     val store = StateStore(eventStore)
     Admin(store, RealEnv).createFamilyChannelIfMissing()
     val gaveUp = Concurrent.MutableLatch()
-    val server = SnalloServer(config(dir), store, RealEnv, SnalloServer.Limits(), onFatal = _ => gaveUp.setTrue())
+    val server = SnalloServer(config(dir), store, RealEnv, SnalloServer.Limits(), throw _, onFatal = _ => gaveUp.setTrue())
     server.start()
     try
       val alma = Client(server.port)
@@ -261,3 +266,30 @@ class SnalloServerSuite extends munit.FunSuite:
       assertEquals(tablet.accept(tabletCode, TestDevice()).member, in.member)
       tablet.send(post(in.channels.head.id, "1", "from the tablet"))
       for client <- Seq(phone, tablet) do assertEquals(texts(client.next()), Seq("from the tablet"))
+
+  directories.test("oneErrorStopsNoOne: an unexpected error disconnects one client, and the others notice nothing"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    @volatile var isBroken = false
+    @volatile var problems = Vector.empty[Throwable]
+    val env = new Env:
+      export RealEnv.{now, newId}
+      def newSecret() = if isBroken then throw IllegalStateException("a bug") else RealEnv.newSecret()
+    withServer(dir, env = env, onUnexpected = e => problems :+= e): port =>
+      val (alma, eve) = (Client(port), Client(port))
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      isBroken = true
+      eve.send(ToServer.Hello(Protocol.Version))
+      assertEquals(eve.nextRaw(), "closed")
+      assertEquals(problems.map(_.getMessage), Vector("a bug"))
+      assertEquals(texts(alma.ask(post(family, "1", "still here"))), Seq("still here"))
+      isBroken = false
+      Client(port).challenge()
+
+  directories.test("oneErrorStopsNoOne: a stranger cannot stop the server with deeply nested or broken text"): dir =>
+    withServer(dir): port =>
+      val eve = Client(port)
+      for n <- Seq(100, 15000) do
+        for bad <- Seq("[" * n + "]" * n, s"""{"type":"Hello","version":1,"x":${"[" * n}${"]" * n}}""", "{\"a\":" * (n / 5)) do
+          eve.sendRaw(bad)
+          eve.next()
+      eve.challenge()

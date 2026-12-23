@@ -2,11 +2,10 @@ package snallo.server
 
 import snallo.*
 import java.nio.charset.StandardCharsets.UTF_8
-import java.security.{AlgorithmParameters, KeyFactory, MessageDigest, SecureRandom}
+import java.security.{AlgorithmParameters, GeneralSecurityException, KeyFactory, MessageDigest, SecureRandom}
 import java.security.interfaces.ECPublicKey
 import java.security.spec.{ECGenParameterSpec, ECParameterSpec, X509EncodedKeySpec}
 import java.util.Base64
-import scala.util.Try
 
 /** Only uses cryptography that is built into the JVM. */
 object Crypto:
@@ -32,13 +31,16 @@ object Crypto:
   def textToSign(challenge: Challenge): String = s"snallo-1:${challenge.value}"
 
   /** False also if the key or the signature is not even well-formed. */
-  def isSigned(challenge: Challenge, key: PublicKey, signature: Signature): Boolean = Try {
-    val publicKey = KeyFactory.getInstance("EC")
-      .generatePublic(X509EncodedKeySpec(Base64.getDecoder.decode(key.value)))
-      .asInstanceOf[ECPublicKey]
-    val isP256 = publicKey.getParams.getCurve == p256.getCurve && publicKey.getParams.getOrder == p256.getOrder
-    val verifier = java.security.Signature.getInstance("SHA256withECDSAinP1363Format")
-    verifier.initVerify(publicKey)
-    verifier.update(textToSign(challenge).getBytes(UTF_8))
-    isP256 && verifier.verify(Base64.getDecoder.decode(signature.value))
-  }.getOrElse(false)
+  def isSigned(challenge: Challenge, key: PublicKey, signature: Signature): Boolean =
+    try
+      val publicKey = KeyFactory.getInstance("EC")
+        .generatePublic(X509EncodedKeySpec(Base64.getDecoder.decode(key.value)))
+        .asInstanceOf[ECPublicKey]
+      val isP256 = publicKey.getParams.getCurve == p256.getCurve && publicKey.getParams.getOrder == p256.getOrder
+      val verifier = java.security.Signature.getInstance("SHA256withECDSAinP1363Format")
+      verifier.initVerify(publicKey)
+      verifier.update(textToSign(challenge).getBytes(UTF_8))
+      isP256 && verifier.verify(Base64.getDecoder.decode(signature.value))
+    catch
+      case _: IllegalArgumentException => false // not Base64
+      case _: GeneralSecurityException => false // not a key, or not a signature

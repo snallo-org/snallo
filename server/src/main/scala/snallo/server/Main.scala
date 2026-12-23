@@ -25,15 +25,19 @@ object Main:
         case Seq("invite-admin", name)  => invite(config)(_.inviteAdmin(name))
         case Seq("invite-device", name) => invite(config)(_.inviteDevice(name))
         case _                          => exit(usage)
-    catch case e: StoreError => exit(e.getMessage)
+    catch
+      case e: StoreError          => exit(e.getMessage)
+      case e: java.io.IOException => exit(Problem.describe(e)) // for example if the port is already in use
 
   private def run(config: Config): Unit =
     val eventStore = EventStore(config.dataDir)
     val store = StateStore(eventStore)
     Admin(store, RealEnv).createFamilyChannelIfMissing()
-    val server = SnalloServer(config, store, RealEnv, SnalloServer.Limits(), onFatal = e =>
-      e.printStackTrace()
-      Runtime.getRuntime.halt(1) // no shutdown hooks: they would wait for the thread that has failed
+    val server = SnalloServer(config, store, RealEnv, SnalloServer.Limits(),
+      onUnexpected = e => System.err.println(s"Unexpected error, one client was disconnected: ${Problem.describe(e)}"),
+      onFatal = e =>
+        System.err.println(s"The server has to stop: ${Problem.describe(e)}")
+        Runtime.getRuntime.halt(1), // no shutdown hooks: they would wait for the thread that has failed
     )
     server.start()
     Runtime.getRuntime.addShutdownHook(Thread(() => { server.stop(); eventStore.close() }))
