@@ -1,6 +1,6 @@
 package snallo
 
-/** Everything that has happened in a channel, oldest first. The numbers of the entries are 1, 2, 3 and so on. */
+/** Everything that has happened in one place, such as a channel, oldest first. Each channel has its own log. */
 case class EventLog(entries: Vector[Entry] = Vector.empty):
 
   def lastNr: EntryNr = EntryNr(entries.size)

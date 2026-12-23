@@ -35,7 +35,7 @@ type Signature = Signature.Type
 object SendId extends Wrapped[String]
 type SendId = SendId.Type
 
-/** The number of an entry in a channel: 1, 2, 3 and so on. */
+/** The number of an entry in an EventLog: 1, 2, 3 and so on. Each log has its own numbers. */
 object EntryNr extends Wrapped[Long]
 type EntryNr = EntryNr.Type
 

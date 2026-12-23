@@ -12,5 +12,7 @@ enum Content:
 enum Event:
   case Posted(by: MemberId, at: Millis, sendId: SendId, content: Content)
 
-/** An event and its place in the channel. The number of a message is the number of the entry where it was posted. */
+/** A numbered line in an EventLog: an event and its place in the log.
+  * A message is referred to by the number of the entry where it was posted.
+  */
 case class Entry(nr: EntryNr, event: Event)
