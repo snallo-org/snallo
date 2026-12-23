@@ -1,0 +1,163 @@
+package snallo.server
+
+import snallo.*
+import snallo.Json.given
+import org.eclipse.jetty.http.{HttpHeader, HttpStatus}
+import org.eclipse.jetty.server.{Response, Server, ServerConnector}
+import org.eclipse.jetty.util.thread.VirtualThreadPool
+import org.eclipse.jetty.websocket.api.{Callback, Session, StatusCode}
+import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler
+import java.nio.ByteBuffer
+import java.time.Duration
+import scala.collection.mutable
+import scala.util.Try
+
+/** Connects the core to the network and the disk.
+  *
+  * Everything that happens is put in a queue, and one single thread takes it from there. Only that thread touches the
+  * state and the files, so nothing else has to be protected from other threads.
+  *
+  * @param onFatal called if the server cannot go on, for example when the disk is full
+  */
+class ChatServer(config: Config, store: StateStore, env: Env, limits: ChatServer.Limits, onFatal: Throwable => Unit):
+  import ChatServer.*
+
+  private enum Input:
+    case Opened(id: ConnectionId, session: Session)
+    case Received(id: ConnectionId, json: String)
+    case Closed(id: ConnectionId)
+    case Tick
+    case Stop
+
+  private case class Client(session: Session, openedAt: Long)
+
+  private val inputs  = Concurrent.MutableFifoSeq[Input]()
+  private val stopped = Concurrent.MutableLatch()
+  private val nextNr  = java.util.concurrent.atomic.AtomicLong(1)
+
+  private val jetty = Server(VirtualThreadPool())
+  private val connector = ServerConnector(jetty)
+
+  /** The port that is used, also when the port in the configuration is 0, which means any free port. */
+  def port: Int = connector.getLocalPort
+
+  def start(): Unit =
+    val state = store.load()
+    connector.setHost(config.host)
+    connector.setPort(config.port)
+    jetty.addConnector(connector)
+    jetty.setHandler(webSocketHandler())
+    Concurrent.run("owner")(ownState(state))
+    Concurrent.run("ticker"):
+      while !stopped.isTrue do
+        Thread.sleep(limits.tick)
+        inputs.put(Input.Tick)
+    jetty.start()
+
+  /** Returns when everything that has been received is taken care of. */
+  def stop(): Unit =
+    jetty.stop()
+    inputs.put(Input.Stop)
+    stopped.waitUntilTrue()
+
+  private def webSocketHandler(): WebSocketUpgradeHandler =
+    WebSocketUpgradeHandler.from(jetty, container =>
+      container.setMaxTextMessageSize(MaxMessageBytes)
+      container.setIdleTimeout(limits.idle)
+      container.addMapping("/ws", (request, response, callback) =>
+        // Web browsers always say which page a connection comes from. Other clients do not have to.
+        val origin = Option(request.getHeaders.get(HttpHeader.ORIGIN))
+        if origin.forall(_ == config.origin) then Listener()
+        else
+          Response.writeError(request, response, callback, HttpStatus.FORBIDDEN_403)
+          null
+      )
+    )
+
+  /** Runs in threads owned by Jetty, so it only puts things in the queue. The next message is not read until this one is
+    * taken care of (see `demand` below), so a client cannot fill the queue.
+    */
+  private class Listener extends Session.Listener.Abstract:
+    private val id = ConnectionId(nextNr.getAndIncrement())
+    override def onWebSocketOpen(session: Session): Unit =
+      super.onWebSocketOpen(session)
+      inputs.put(Input.Opened(id, session))
+    override def onWebSocketText(json: String): Unit = inputs.put(Input.Received(id, json))
+    override def onWebSocketBinary(payload: ByteBuffer, callback: Callback): Unit =
+      callback.succeed()
+      getSession.close(StatusCode.BAD_DATA, "text only", Callback.NOOP)
+    override def onWebSocketClose(code: Int, reason: String, callback: Callback): Unit =
+      inputs.put(Input.Closed(id))
+      callback.succeed()
+    override def onWebSocketError(cause: Throwable): Unit = inputs.put(Input.Closed(id))
+
+  /** The only place where the state changes. */
+  private def ownState(initial: State): Unit =
+    val core = Core(env)
+    val clients = mutable.Map.empty[ConnectionId, Client]
+    var state = initial
+
+    def perform(effect: Effect): Unit = effect match
+      case Effect.SaveChange(change)         => store.save(change)
+      case Effect.SaveEntry(channel, entry)  => store.save(channel, entry)
+      case Effect.Send(to, message)          => clients.get(to).foreach(c => send(c.session, Json.encode(message)))
+      case Effect.Close(id)                  => clients.get(id).foreach(c => close(c.session))
+
+    def tick(): Unit =
+      for (id, client) <- clients do
+        val isSignedIn = state.connections.get(id).exists(_.device.isDefined)
+        val age = System.nanoTime() - client.openedAt
+        if !isSignedIn && age > limits.signIn.toNanos then close(client.session)
+        else Try(client.session.sendPing(ByteBuffer.allocate(0), Callback.NOOP)) // keeps the connection open
+
+    def handle(input: Input): Unit = input match
+      case Input.Opened(id, session) =>
+        session.setMaxOutgoingFrames(MaxWaitingMessages)
+        clients(id) = Client(session, System.nanoTime())
+        state = core.opened(state, id)
+        demand(session)
+      case Input.Received(id, json) =>
+        val (next, effects) = core.receive(state, id, Json.decode[ToServer](json))
+        state = next
+        effects.foreach(perform)
+        clients.get(id).foreach(c => demand(c.session))
+      case Input.Closed(id) =>
+        clients.remove(id)
+        state = core.closed(state, id)
+      case Input.Tick => tick()
+      case Input.Stop => ()
+
+    try
+      var input = inputs.takeOrWait()
+      while input != Input.Stop do
+        handle(input)
+        input = inputs.takeOrWait()
+    catch case e: Throwable => onFatal(e) // the state may differ from what is on disk, so do not go on
+    finally stopped.setTrue()
+
+  /** A client that is too slow, so that too many messages wait to be sent, is disconnected. It can then connect again
+    * and ask for what it has missed.
+    */
+  private def send(session: Session, json: String): Unit =
+    try session.sendText(json, Callback.from(() => (), _ => session.disconnect()))
+    catch case _: Exception => session.disconnect()
+
+  private def close(session: Session): Unit =
+    Try(session.close(StatusCode.NORMAL, "", Callback.NOOP))
+
+  private def demand(session: Session): Unit = Try(session.demand())
+
+object ChatServer:
+  /** The longest text, where each character is written in the longest way, fits with a margin. */
+  val MaxMessageBytes = 32 * 1024
+  val MaxWaitingMessages = 1000
+
+  /** @param tick   how often the server checks that clients are still there
+    * @param idle   a client that has not been heard from for this long is disconnected
+    * @param signIn a client that has not signed in after this long is disconnected
+    */
+  case class Limits(
+    tick: Duration = Duration.ofSeconds(25),
+    idle: Duration = Duration.ofSeconds(75),
+    signIn: Duration = Duration.ofSeconds(60),
+  )

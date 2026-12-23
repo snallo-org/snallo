@@ -34,6 +34,7 @@ lazy val server = project
       "org.scalameta"              %% "munit"                        % "1.3.7" % Test,
     ),
     run / fork          := true,
+    run / outputStrategy := Some(StdoutOutput),
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork         := true,
   )

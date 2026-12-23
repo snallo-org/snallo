@@ -1,0 +1,213 @@
+package snallo.server
+
+import snallo.*
+import snallo.Json.given
+import java.net.URI
+import java.net.http.{HttpClient, WebSocket, WebSocketHandshakeException}
+import java.nio.ByteBuffer
+import java.nio.file.{Files, Path}
+import java.time.Duration
+import java.util.concurrent.{CompletionStage, ExecutionException, LinkedBlockingQueue, TimeUnit}
+
+/** System tests: a real server on a free port, and clients that talk to it over the network. */
+class ChatServerSuite extends munit.FunSuite:
+
+  private val http = HttpClient.newHttpClient()
+
+  private class Client(port: Int, origin: Option[String] = None) extends WebSocket.Listener:
+    private val received = LinkedBlockingQueue[String]()
+    private val text = StringBuilder()
+    private val builder = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
+    origin.foreach(builder.header("Origin", _))
+    val socket: WebSocket = builder.buildAsync(URI.create(s"ws://127.0.0.1:$port/ws"), this).get(10, TimeUnit.SECONDS)
+
+    override def onText(ws: WebSocket, data: CharSequence, last: Boolean): CompletionStage[?] =
+      text.append(data)
+      if last then
+        received.put(text.result())
+        text.clear()
+      ws.request(1)
+      null
+    override def onClose(ws: WebSocket, code: Int, reason: String): CompletionStage[?] = { received.put("closed"); null }
+    override def onError(ws: WebSocket, error: Throwable): Unit = received.put("closed")
+
+    def sendRaw(json: String): Unit = socket.sendText(json, true).get(5, TimeUnit.SECONDS)
+    def send(message: ToServer): Unit = sendRaw(Json.encode(message))
+    def nextRaw(): String = Option(received.poll(10, TimeUnit.SECONDS)).getOrElse(fail("no answer"))
+    def next(): ToClient =
+      val json = nextRaw()
+      Json.decode[ToClient](json).getOrElse(fail(s"unexpected: $json"))
+    def ask(message: ToServer): ToClient = { send(message); next() }
+    def isSilent: Boolean = received.poll(300, TimeUnit.MILLISECONDS) == null
+
+    def challenge(): Challenge = ask(ToServer.Hello(Protocol.Version)) match
+      case ToClient.Welcome(_, challenge) => challenge
+      case other => fail(s"unexpected: $other")
+    def accept(code: InviteCode, device: TestDevice): ToClient.SignedIn =
+      ask(ToServer.AcceptInvite(code, device.key, device.sign(challenge()))) match
+        case in: ToClient.SignedIn => in
+        case other => fail(s"unexpected: $other")
+    def signIn(id: DeviceId, device: TestDevice): ToClient = ask(ToServer.SignIn(id, device.sign(challenge())))
+
+  private val directories = FunFixture[Path](
+    setup = _ => Files.createTempDirectory("snallo-test"),
+    teardown = dir =>
+      Files.list(dir).forEach(Files.delete(_))
+      Files.delete(dir),
+  )
+
+  private def config(dir: Path) = Config("127.0.0.1", 0, dir, "https://app.example.org")
+
+  private def withServer[A](dir: Path, limits: ChatServer.Limits = ChatServer.Limits())(use: Int => A): A =
+    val eventStore = EventStore(dir)
+    val store = StateStore(eventStore)
+    Admin(store, RealEnv).createFamilyChannelIfMissing()
+    @volatile var fatal = Option.empty[Throwable]
+    val server = ChatServer(config(dir), store, RealEnv, limits, onFatal = e => fatal = Some(e))
+    server.start()
+    try use(server.port)
+    finally
+      server.stop()
+      eventStore.close()
+      fatal.foreach(throw _)
+
+  private def inviteAdmin(dir: Path, name: String): InviteCode =
+    val eventStore = EventStore(dir)
+    try Admin(StateStore(eventStore), RealEnv).inviteAdmin(name).fold(fail(_), identity) finally eventStore.close()
+
+  private def invite(admin: Client, name: String): InviteCode = admin.ask(ToServer.Invite(name)) match
+    case ToClient.Invited(_, code) => code
+    case other => fail(s"unexpected: $other")
+
+  private def post(channel: ChannelId, sendId: String, text: String) =
+    ToServer.Post(channel, SendId(sendId), Content.Plain(text))
+
+  private def texts(message: ToClient): Seq[String] = message match
+    case ToClient.Entries(_, entries, _) => entries.map(_.event).map { case Event.Posted(_, _, _, Content.Plain(s)) => s }
+    case other => fail(s"unexpected: $other")
+
+  directories.test("sendAndReceive: what one member writes is shown to the others"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir): port =>
+      val (alma, bo) = (Client(port), Client(port))
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      bo.accept(invite(alma, "Bo"), TestDevice())
+      assert(alma.next().isInstanceOf[ToClient.MemberJoined])
+      alma.send(post(family, "1", "Hej på dig 😀 中文"))
+      assertEquals(texts(alma.next()), Seq("Hej på dig 😀 中文"))
+      assertEquals(texts(bo.next()), Seq("Hej på dig 😀 中文"))
+
+  directories.test("comeBackLater: messages written while a device was away are there, also after a restart"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val (almasPhone, bosPhone) = (TestDevice(), TestDevice())
+    val (family, almaId, boId) = withServer(dir): port =>
+      val (alma, bo) = (Client(port), Client(port))
+      val almaIn = alma.accept(code, almasPhone)
+      val boIn = bo.accept(invite(alma, "Bo"), bosPhone)
+      bo.socket.abort()
+      alma.next() // Bo has joined
+      for i <- 1 to 3 do alma.ask(post(almaIn.channels.head.id, s"$i", s"nr $i"))
+      (almaIn.channels.head.id, almaIn.device, boIn.device)
+    withServer(dir): port =>
+      val bo = Client(port)
+      assert(bo.signIn(boId, bosPhone).isInstanceOf[ToClient.SignedIn])
+      assertEquals(texts(bo.ask(ToServer.ReadAfter(family, EntryNr(1), 50))), Seq("nr 2", "nr 3"))
+      val alma = Client(port)
+      assert(alma.signIn(almaId, almasPhone).isInstanceOf[ToClient.SignedIn])
+      assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 1))), Seq("nr 3"))
+
+  directories.test("linkWorksOnce: a used link does not let anyone in, also after a restart"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir)(port => Client(port).accept(code, TestDevice()))
+    withServer(dir): port =>
+      val (eve, device) = (Client(port), TestDevice())
+      val answer = eve.ask(ToServer.AcceptInvite(code, device.key, device.sign(eve.challenge())))
+      assertEquals(answer, ToClient.Failed(Reason.BadInvite, None))
+
+  directories.test("strangerIsRefused: a device without an accepted key can neither read nor write, nor listen"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir): port =>
+      val (alma, eve) = (Client(port), Client(port))
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      assertEquals(eve.ask(ToServer.ReadLatest(family, 10)), ToClient.Failed(Reason.NotSignedIn, None))
+      assertEquals(eve.ask(post(family, "1", "hi")), ToClient.Failed(Reason.NotSignedIn, Some(SendId("1"))))
+      alma.ask(post(family, "1", "secret"))
+      assert(eve.isSilent)
+
+  directories.test("strangerIsRefused: a web page from another place cannot connect"): dir =>
+    withServer(dir): port =>
+      Client(port, origin = Some("https://app.example.org")).challenge()
+      for bad <- Seq("https://evil.example.org", "http://app.example.org", "null") do
+        val error = intercept[ExecutionException](Client(port, origin = Some(bad)))
+        error.getCause match
+          case e: WebSocketHandshakeException => assertEquals(e.getResponse.statusCode, 403)
+          case other => fail(s"unexpected: $other")
+
+  directories.test("the longest allowed message gets through, and nonsense and too much text do no harm"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir): port =>
+      val alma = Client(port)
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      for (longest, i) <- Seq("a", "中", "\u0001").map(_ * Protocol.MaxTextLength).zipWithIndex do
+        assertEquals(texts(alma.ask(post(family, s"$i", longest))), Seq(longest))
+      for bad <- Seq("", "hello", "null", """{"type":"Dance"}""", "[" * 10000) do
+        alma.sendRaw(bad)
+        assertEquals(alma.next(), ToClient.Failed(Reason.BadMessage, None))
+      val eve = Client(port)
+      eve.sendRaw("x" * (ChatServer.MaxMessageBytes + 1))
+      assertEquals(eve.nextRaw(), "closed")
+      val mallory = Client(port)
+      mallory.socket.sendBinary(ByteBuffer.wrap(Array[Byte](1, 2, 3)), true)
+      assertEquals(mallory.nextRaw(), "closed")
+      assertEquals(texts(alma.ask(post(family, "last", "still here"))), Seq("still here"))
+
+  directories.test("a quiet member stays connected, but someone who does not sign in is disconnected"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val quick = ChatServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000), signIn = Duration.ofMillis(800))
+    withServer(dir, quick): port =>
+      val (alma, eve) = (Client(port), Client(port))
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      assertEquals(eve.nextRaw(), "closed")
+      Thread.sleep(2500)
+      assertEquals(texts(alma.ask(post(family, "1", "still here"))), Seq("still here"))
+
+  directories.test("familyChannel: many clients that write at the same time all get everything, in the same order"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val (nbrOfClients, nbrOfMessages) = (10, 20)
+    withServer(dir): port =>
+      val alma = Client(port)
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      val clients = (1 to nbrOfClients).map: i =>
+        val client = Client(port)
+        client.accept(invite(alma, s"Member $i"), TestDevice())
+        alma.next() // told about the new member
+        client
+      val writers = clients.zipWithIndex.map: (client, i) =>
+        Concurrent.run(s"writer $i")((1 to nbrOfMessages).foreach(j => client.send(post(family, s"$j", s"$i-$j"))))
+      writers.foreach(_.join())
+      val seen = clients.map: client =>
+        Iterator.continually(client.next()).collect { case e: ToClient.Entries => e }
+          .take(nbrOfClients * nbrOfMessages).flatMap(_.entries).toVector
+      assertEquals(seen.head.map(_.nr.value), (1L to nbrOfClients * nbrOfMessages).toVector)
+      seen.foreach(s => assertEquals(s, seen.head))
+
+  directories.test("savedHistory: if a message cannot be saved, nobody is told that it was, and the server gives up"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val eventStore = EventStore(dir)
+    val store = StateStore(eventStore)
+    Admin(store, RealEnv).createFamilyChannelIfMissing()
+    val gaveUp = Concurrent.MutableLatch()
+    val server = ChatServer(config(dir), store, RealEnv, ChatServer.Limits(), onFatal = _ => gaveUp.setTrue())
+    server.start()
+    try
+      val alma = Client(server.port)
+      val family = alma.accept(code, TestDevice()).channels.head.id
+      alma.ask(post(family, "1", "saved"))
+      eventStore.close() // writing now fails
+      Files.delete(dir.resolve("registry.jsonl"))
+      Files.delete(dir.resolve(s"channel-${family.value}.jsonl"))
+      Files.createDirectory(dir.resolve(s"channel-${family.value}.jsonl"))
+      alma.send(post(family, "2", "lost"))
+      gaveUp.waitUntilTrue()
+      assert(alma.isSilent)
+    finally server.stop()
