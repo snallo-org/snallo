@@ -10,7 +10,7 @@ import java.time.Duration
 import java.util.concurrent.{CompletionStage, ExecutionException, LinkedBlockingQueue, TimeUnit}
 
 /** System tests: a real server on a free port, and clients that talk to it over the network. */
-class ChatServerSuite extends munit.FunSuite:
+class SnalloServerSuite extends munit.FunSuite:
 
   private val http = HttpClient.newHttpClient()
 
@@ -58,12 +58,12 @@ class ChatServerSuite extends munit.FunSuite:
 
   private def config(dir: Path) = Config("127.0.0.1", 0, dir, "https://app.example.org")
 
-  private def withServer[A](dir: Path, limits: ChatServer.Limits = ChatServer.Limits())(use: Int => A): A =
+  private def withServer[A](dir: Path, limits: SnalloServer.Limits = SnalloServer.Limits())(use: Int => A): A =
     val eventStore = EventStore(dir)
     val store = StateStore(eventStore)
     Admin(store, RealEnv).createFamilyChannelIfMissing()
     @volatile var fatal = Option.empty[Throwable]
-    val server = ChatServer(config(dir), store, RealEnv, limits, onFatal = e => fatal = Some(e))
+    val server = SnalloServer(config(dir), store, RealEnv, limits, onFatal = e => fatal = Some(e))
     server.start()
     try use(server.port)
     finally
@@ -154,7 +154,7 @@ class ChatServerSuite extends munit.FunSuite:
         alma.sendRaw(bad)
         assertEquals(alma.next(), ToClient.Failed(Reason.BadMessage, None))
       val eve = Client(port)
-      eve.sendRaw("x" * (ChatServer.MaxMessageBytes + 1))
+      eve.sendRaw("x" * (SnalloServer.MaxMessageBytes + 1))
       assertEquals(eve.nextRaw(), "closed")
       val mallory = Client(port)
       mallory.socket.sendBinary(ByteBuffer.wrap(Array[Byte](1, 2, 3)), true)
@@ -163,7 +163,7 @@ class ChatServerSuite extends munit.FunSuite:
 
   directories.test("a quiet member stays connected, but someone who does not sign in is disconnected"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    val quick = ChatServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000), signIn = Duration.ofMillis(800))
+    val quick = SnalloServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000), signIn = Duration.ofMillis(800))
     withServer(dir, quick): port =>
       val (alma, eve) = (Client(port), Client(port))
       val family = alma.accept(code, TestDevice()).channels.head.id
@@ -197,7 +197,7 @@ class ChatServerSuite extends munit.FunSuite:
     val store = StateStore(eventStore)
     Admin(store, RealEnv).createFamilyChannelIfMissing()
     val gaveUp = Concurrent.MutableLatch()
-    val server = ChatServer(config(dir), store, RealEnv, ChatServer.Limits(), onFatal = _ => gaveUp.setTrue())
+    val server = SnalloServer(config(dir), store, RealEnv, SnalloServer.Limits(), onFatal = _ => gaveUp.setTrue())
     server.start()
     try
       val alma = Client(server.port)

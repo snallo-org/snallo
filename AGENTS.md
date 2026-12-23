@@ -16,7 +16,7 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
 
 - `common/`: data and pure functions only. No threads, files, network or `java.time`, since it also runs in web browsers.
   `model.scala` and `Protocol.scala` are written to be read by humans, without annotations.
-- `server/`: `Core` has all rules and is pure, given an `Env` with time and randomness. `ChatServer` performs the effects
+- `server/`: `Core` has all rules and is pure, given an `Env` with time and randomness. `SnalloServer` performs the effects
   that the core asks for. One thread owns the state: do not touch the state or the files from any other thread.
 - Names of Scala files: a capital first letter when the file has a type or object with that name, which is the most
   important one in the file (`Core.scala`). A small first letter when the file collects several that are equally

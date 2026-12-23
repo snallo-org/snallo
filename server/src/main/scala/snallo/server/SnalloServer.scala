@@ -19,8 +19,8 @@ import scala.util.Try
   *
   * @param onFatal called if the server cannot go on, for example when the disk is full
   */
-class ChatServer(config: Config, store: StateStore, env: Env, limits: ChatServer.Limits, onFatal: Throwable => Unit):
-  import ChatServer.*
+class SnalloServer(config: Config, store: StateStore, env: Env, limits: SnalloServer.Limits, onFatal: Throwable => Unit):
+  import SnalloServer.*
 
   private enum Input:
     case Opened(id: ConnectionId, session: Session)
@@ -147,7 +147,7 @@ class ChatServer(config: Config, store: StateStore, env: Env, limits: ChatServer
 
   private def demand(session: Session): Unit = Try(session.demand())
 
-object ChatServer:
+object SnalloServer:
   /** The longest text, where each character is written in the longest way, fits with a margin. */
   val MaxMessageBytes = 32 * 1024
   val MaxWaitingMessages = 1000

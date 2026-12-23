@@ -31,7 +31,7 @@ object Main:
     val eventStore = EventStore(config.dataDir)
     val store = StateStore(eventStore)
     Admin(store, RealEnv).createFamilyChannelIfMissing()
-    val server = ChatServer(config, store, RealEnv, ChatServer.Limits(), onFatal = e =>
+    val server = SnalloServer(config, store, RealEnv, SnalloServer.Limits(), onFatal = e =>
       e.printStackTrace()
       Runtime.getRuntime.halt(1) // no shutdown hooks: they would wait for the thread that has failed
     )
