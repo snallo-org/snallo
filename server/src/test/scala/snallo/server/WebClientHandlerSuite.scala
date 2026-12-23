@@ -20,7 +20,7 @@ class WebClientHandlerSuite extends munit.FunSuite:
 
   server.test("webClient: the server hands out the page and what it needs, with a policy against foreign scripts"): server =>
     server.start()
-    for (path, kind) <- Seq("/" -> "text/html", "/main.js" -> "text/javascript", "/style.css" -> "text/css", "/icon.svg" -> "image/svg") do
+    for (path, kind) <- Seq("/" -> "text/html", "/main.js" -> "text/javascript", "/style.css" -> "text/css", "/icon.svg" -> "image/svg", "/touch-icon.png" -> "image/png") do
       val response = ask(server, path)
       assertEquals(response.statusCode, 200, path)
       assert(header(response, "Content-Type").startsWith(kind), path)

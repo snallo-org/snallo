@@ -21,6 +21,7 @@ class WebClientHandler(origin: String) extends Handler.Abstract.NonBlocking:
       "/main.js"   -> Page.load("main.js", "text/javascript; charset=utf-8"),
       "/style.css" -> Page.load("style.css", "text/css; charset=utf-8"),
       "/icon.svg"  -> Page.load("icon.svg", "image/svg+xml"),
+      "/touch-icon.png" -> Page.load("touch-icon.png", "image/png"), // for the home screen of a phone
     )
 
   /** The browser refuses everything that does not come from snallo itself, such as scripts that someone has managed to
