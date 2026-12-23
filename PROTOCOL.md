@@ -61,6 +61,20 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
 ```
 
+## Limits
+
+| What | At most |
+|---|---|
+| The text of a message | 4000 UTF-16 units |
+| A name | 40 UTF-16 units |
+| `sendId` | 64 UTF-16 units |
+| Entries in one answer | 200 |
+| A whole message to the server | 32 KiB, and 20 levels of nested JSON |
+
+A message to the server that is larger than 32 KiB is not answered: the connection is closed. The connection is also closed
+after `Failed` with `WrongVersion`, when a client has not signed in after 60 seconds, and when it has neither sent anything
+nor answered a WebSocket ping for 75 seconds. The server sends a ping every 25 seconds.
+
 ## Signing in
 
 A device proves that it has its private key without showing it. This is called **challenge–response**: the server sends
@@ -97,6 +111,9 @@ load the page, so it does not end up in log files.
 Entries in a channel are numbered 1, 2, 3 and so on. A new client sends `ReadLatest`. After that it remembers the last
 number it has seen, and sends `ReadAfter` with that number when it is connected again. While the last number it gets is
 lower than `lastNr` there is more to read. The server never sends more than 200 entries at a time.
+
+New entries can arrive before the client has got what it missed. If the first number it gets is not the one directly after
+the last it has, there is a gap, and it has to ask for what is in between.
 
 If a client is unsure whether a message was sent, it sends it again with the same `sendId`.
 

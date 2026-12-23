@@ -36,8 +36,27 @@ object Json extends upickle.AttributeTagged:
 
   /** None if the text is not a valid A, for example a message type from a newer version. */
   def decode[A: Reader](json: String): Option[A] =
-    try Some(read[A](json)).filterNot(hasNull)
-    catch case _: TraceException => None // uPickle wraps everything that can be wrong with the text in this
+    if isTooDeep(json) then None
+    else
+      try Some(read[A](json)).filterNot(hasNull)
+      catch case _: TraceException => None // uPickle wraps everything that can be wrong with the text in this
+
+  /** Far more than any message needs. */
+  private val MaxDepth = 20
+
+  /** uPickle calls itself for each level, so a stranger could use up the stack, which would stop the whole server. */
+  private def isTooDeep(json: String): Boolean =
+    var (depth, deepest, i) = (0, 0, 0)
+    var isInText = false
+    while i < json.length do
+      json.charAt(i) match
+        case '\\' if isInText => i += 1 // skip the next character, which may be a quotation mark
+        case '"'                    => isInText = !isInText
+        case '[' | '{' if !isInText => depth += 1; deepest = deepest.max(depth)
+        case ']' | '}' if !isInText => depth -= 1
+        case _                      => ()
+      i += 1
+    deepest > MaxDepth
 
   /** uPickle reads a JSON null as a Scala null for any type, so we have to look for it ourselves. */
   private def hasNull(a: Any): Boolean = a match

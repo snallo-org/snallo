@@ -17,10 +17,14 @@ case class Config(
   dataDir: Path = Path.of("data"),
 ):
 
-  /** Web pages from other places than this may not connect. */
+  /** Web pages from other places than this may not connect. Written as web browsers do: in small letters, and without the
+    * port if it is the usual one.
+    */
   def origin: String =
     val u = URI.create(url)
-    s"${u.getScheme}://${u.getRawAuthority}"
+    val scheme = u.getScheme.toLowerCase
+    val isUsualPort = u.getPort == -1 || u.getPort == (if scheme == "https" then 443 else 80)
+    s"$scheme://${u.getHost.toLowerCase}${if isUsualPort then "" else s":${u.getPort}"}"
 
   /** What is after # is not sent to the server when the page is loaded, so the code does not end up in log files. */
   def inviteLink(code: snallo.InviteCode): String = s"$origin/#invite=${code.value}"
@@ -74,7 +78,7 @@ object Config:
   private def isWebAddress(url: String): Boolean =
     try
       val u = URI.create(url)
-      Set("http", "https").contains(u.getScheme) && u.getHost != null && u.getRawUserInfo == null
+      u.getScheme != null && Set("http", "https").contains(u.getScheme.toLowerCase) && u.getHost != null && u.getRawUserInfo == null
         && Set("", "/").contains(u.getRawPath) && u.getRawQuery == null && u.getRawFragment == null
     catch case _: IllegalArgumentException => false
 

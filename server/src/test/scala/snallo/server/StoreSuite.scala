@@ -79,6 +79,13 @@ class StoreSuite extends munit.FunSuite:
 
   dirs.test("the files can only be read by the user who runs the server"): dir =>
     withStore(dir)(_ => assertEquals(PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)), "rwx------"))
+    val shared = Files.createDirectory(dir.resolveSibling(s"${dir.getFileName}-shared"))
+    Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxr-xr-x"))
+    try
+      withStore(shared)(_.append("channel-c1", entry(1)))
+      val file = shared.resolve("channel-c1.jsonl")
+      assertEquals(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)), "rw-------")
+    finally TestServer.deleteAll(shared)
 
   dirs.test("savedHistory: what is already in a file is never changed when more is added"): dir =>
     val file = dir.resolve("channel-c1.jsonl")

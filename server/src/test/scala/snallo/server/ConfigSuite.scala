@@ -42,3 +42,13 @@ class ConfigSuite extends munit.FunSuite:
     assertEquals(Config.load(Some(file)), Right(Config(port = 1)))
     Files.delete(file)
     Files.delete(dir)
+
+  test("configureServer: the address is compared with what web browsers send, which is without capitals and usual ports"):
+    for (url, origin) <- Seq(
+      "https://App.Example.org/"     -> "https://app.example.org",
+      "https://app.example.org:443"  -> "https://app.example.org",
+      "http://localhost:80"          -> "http://localhost",
+      "http://localhost:8080"        -> "http://localhost:8080",
+      "https://localhost:80"         -> "https://localhost:80",
+      "HTTP://[::1]:8080"            -> "http://[::1]:8080",
+    ) do assertEquals(Config.parse(s"server.url=$url").map(_.origin), Right(origin))

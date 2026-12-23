@@ -15,6 +15,8 @@ class SnalloServerSuite extends munit.FunSuite:
   private val http = HttpClient.newHttpClient()
 
   private class Client(port: Int, origin: Option[String] = None) extends WebSocket.Listener:
+    /** False for a client that is still connected but takes no more notice, like a phone that has lost its network. */
+    @volatile var isListening = true
     private val received = LinkedBlockingQueue[String]()
     private val text = StringBuilder()
     private val builder = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
@@ -26,7 +28,7 @@ class SnalloServerSuite extends munit.FunSuite:
       if last then
         received.put(text.result())
         text.clear()
-      ws.request(1)
+      if isListening then ws.request(1)
       null
     override def onClose(ws: WebSocket, code: Int, reason: String): CompletionStage[?] = { received.put("closed"); null }
     override def onError(ws: WebSocket, error: Throwable): Unit = received.put("closed")
@@ -176,6 +178,39 @@ class SnalloServerSuite extends munit.FunSuite:
       Thread.sleep(2500)
       assertEquals(texts(alma.ask(post(family, "1", "still here"))), Seq("still here"))
 
+  directories.test("a signed-in client that no longer answers is disconnected"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    val quick = SnalloServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000))
+    withServer(dir, quick): port =>
+      val alma = Client(port)
+      val challenge = alma.challenge()
+      val device = TestDevice()
+      alma.isListening = false // after the next answer
+      assert(alma.ask(ToServer.AcceptInvite(code, device.key, device.sign(challenge))).isInstanceOf[ToClient.SignedIn])
+      Thread.sleep(2500)
+      alma.isListening = true
+      alma.socket.request(1)
+      assertEquals(alma.nextRaw(), "closed")
+
+  directories.test("smallFootprint: a member who asks for much but does not read the answers gets no more of them"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir): port =>
+      val alma = Client(port)
+      val device = TestDevice()
+      val in = alma.accept(code, device)
+      val family = in.channels.head.id
+      for i <- 1 to Protocol.MaxNbrOfItems do alma.ask(post(family, s"$i", "中" * Protocol.MaxTextLength))
+      def usedMemory(): Long = { System.gc(); Runtime.getRuntime.totalMemory - Runtime.getRuntime.freeMemory }
+      val before = usedMemory()
+      val greedy = Client(port)
+      val code2 = invite(alma, "Bo")
+      greedy.accept(code2, TestDevice())
+      greedy.isListening = false
+      for _ <- 1 to 300 do greedy.send(ToServer.ReadLatest(family, Protocol.MaxNbrOfItems))
+      Thread.sleep(1000)
+      val growth = (usedMemory() - before) / 1_000_000
+      assert(growth < 150, s"$growth MB") // all the answers together are 700 MB
+
   directories.test("familyChannel: many clients that write at the same time all get everything, in the same order"): dir =>
     val code = inviteAdmin(dir, "Alma")
     val (nbrOfClients, nbrOfMessages) = (10, 20)
@@ -289,7 +324,7 @@ class SnalloServerSuite extends munit.FunSuite:
     withServer(dir): port =>
       val eve = Client(port)
       for n <- Seq(100, 15000) do
-        for bad <- Seq("[" * n + "]" * n, s"""{"type":"Hello","version":1,"x":${"[" * n}${"]" * n}}""", "{\"a\":" * (n / 5)) do
+        for bad <- Seq(s"""{"x":${"[" * n}${"]" * n},"type":"Hello","version":1}""", "[" * n + "]" * n, s"""{"type":"Hello","version":1,"x":${"[" * n}${"]" * n}}""", "{\"a\":" * (n / 5)) do
           eve.sendRaw(bad)
           eve.next()
       eve.challenge()

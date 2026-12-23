@@ -44,7 +44,7 @@ class EventStore private (dir: Path, lockFile: FileChannel) extends AutoCloseabl
     dir.resolve(s"$log.jsonl")
 
   private def open(log: String): FileChannel =
-    files.getOrElseUpdate(log, FileChannel.open(pathOf(log), CREATE, READ, WRITE))
+    files.getOrElseUpdate(log, EventStore.openPrivateFile(pathOf(log)))
 
   private def removeHalfLine(file: FileChannel): Unit =
     val oneByte = ByteBuffer.allocate(1)
@@ -62,7 +62,7 @@ object EventStore:
   /** Left says what is wrong. */
   def open(dir: Path): Either[String, EventStore] =
     createPrivateDirectory(dir)
-    val lockFile = FileChannel.open(dir.resolve("lock"), CREATE, WRITE)
+    val lockFile = openPrivateFile(dir.resolve("lock"))
     if takeLock(lockFile) then Right(EventStore(dir, lockFile))
     else
       lockFile.close()
@@ -77,8 +77,17 @@ object EventStore:
     try lockFile.tryLock() != null
     catch case _: java.nio.channels.OverlappingFileLockException => false
 
+  /** A new file can only be read by the user who runs the server, also if the directory was made by someone else. */
+  private def openPrivateFile(path: Path): FileChannel =
+    val onlyOwner = PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+    val attributes = if hasPermissions(path) then Seq(onlyOwner) else Seq.empty
+    FileChannel.open(path, java.util.Set.of(CREATE, READ, WRITE), attributes*)
+
+  private def hasPermissions(path: Path): Boolean =
+    path.getFileSystem.supportedFileAttributeViews.contains("posix")
+
   private def createPrivateDirectory(dir: Path): Unit =
     if !Files.exists(dir) then
       Files.createDirectories(dir)
-      if dir.getFileSystem.supportedFileAttributeViews.contains("posix") then
+      if hasPermissions(dir) then
         Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))

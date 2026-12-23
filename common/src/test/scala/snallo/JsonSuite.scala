@@ -33,4 +33,14 @@ class JsonSuite extends munit.FunSuite:
   test("deeply nested JSON does no harm"):
     val deep = "[" * 30000 + "]" * 30000
     assertEquals(Json.decode[ToServer](deep), None)
-    assertEquals(Json.decode[ToServer](s"""{"type":"Hello","version":1,"new":$deep}"""), Some(ToServer.Hello(1)))
+    assertEquals(Json.decode[ToServer](s"""{"type":"Hello","version":1,"new":$deep}"""), None)
+
+  test("deeply nested JSON does no harm, wherever it is, but brackets in a text are fine"):
+    for n <- Seq(100, 1000, 15000); (open, close) <- Seq(("[", "]"), ("{\"a\":", "}")) do
+      val deep = open * n + "1" + close * n
+      // When the type comes last, uPickle has to keep the rest in memory until it knows what it is.
+      for json <- Seq(s"""{"x":$deep,"type":"Hello","version":1}""", s"""{"type":"Hello","x":$deep,"version":1}""") do
+        assertEquals(Json.decode[ToServer](json), None)
+    val brackets = ToServer.Invite("\\\"" + "[{" * 1000)
+    assertEquals(Json.decode[ToServer](Json.encode(brackets)), Some(brackets))
+    assertEquals(Json.decode[ToServer]("""{"version":1,"x":[[{"a":[1]}]],"type":"Hello"}"""), Some(ToServer.Hello(1)))
