@@ -64,6 +64,23 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(state.bookmarks, Map(alma.id -> Map(channel.id -> EntryNr(2), me.id -> EntryNr(0)))) // not further than there is
       assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog()))
 
+  dirs.test("mailAddress: an address that is removed or replaced does not stay on the disk"): dir =>
+    val (alma, bo) = (SnallianId("m1"), SnallianId("m2"))
+    withStore(dir): store =>
+      val states = StateStore(store)
+      states.load()
+      states.save(Seq(MailAddress(alma, "alma@example.org"), MailAddress(bo, "bo@example.org")))
+      states.save(Seq(MailAddress(alma, "new@example.org")))
+    Files.writeString(dir.resolve("mails.new"), "half") // the server stopped while it was writing
+    withStore(dir): store =>
+      val states = StateStore(store)
+      assertEquals(states.load().orFail.mails, Map(alma -> "new@example.org"))
+      states.save(Seq(MailAddress(alma, "last@example.org")))
+      assertEquals(states.load().orFail.mails, Map(alma -> "last@example.org"))
+    assert(!Files.exists(dir.resolve("mails.new")))
+    assertEquals(Files.readString(dir.resolve("mails.jsonl")).linesIterator.size, 1)
+    assertEquals(PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("mails.jsonl"))), "rw-------")
+
   dirs.test("savedHistory: half a line after a crash is removed, and new entries can be added"): dir =>
     withStore(dir)(_.append("leaf-c1", entry(1)))
     val file = dir.resolve("leaf-c1.jsonl")

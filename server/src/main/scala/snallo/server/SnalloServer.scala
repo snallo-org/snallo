@@ -19,6 +19,7 @@ import scala.util.control.NonFatal
   *
   * @param onUnexpected called when something went wrong for one client, and the server goes on for the others
   * @param onFatal      called when the server cannot go on, for example when the disk is full
+  * @param sendMail     must return at once. None if there is no mail server
   */
 class SnalloServer(
   config: Config,
@@ -28,6 +29,7 @@ class SnalloServer(
   limits: SnalloServer.Limits,
   onUnexpected: Throwable => Unit,
   onFatal: Throwable => Unit,
+  sendMail: Option[Mail => Unit] = None,
 ):
   import SnalloServer.*
 
@@ -36,6 +38,7 @@ class SnalloServer(
     case Received(id: ConnectionId, json: String)
     case Answered(id: ConnectionId) // a ping
     case Closed(id: ConnectionId)
+    case MakeMailLinks(address: String, language: String)
     case Tick
     case Stop
 
@@ -121,7 +124,7 @@ class SnalloServer(
 
   /** The only place where the state changes. */
   private def ownState(): Unit =
-    val core = Core(env)
+    val core = Core(env, canMail = sendMail.isDefined)
     val clients = mutable.Map.empty[ConnectionId, ConnectedClient]
     var state = initial
 
@@ -130,13 +133,16 @@ class SnalloServer(
         case Effect.SaveChange(change)        => store.save(change)
         case Effect.SaveEntry(leaf, entry)    => store.save(leaf, entry)
         case Effect.SaveBookmark(moved)       => store.save(moved)
-        case _: (Effect.Send | Effect.Close)  => ()
+        case Effect.SaveMails(mails)          => store.save(mails)
+        case _: (Effect.Send | Effect.Close | Effect.SendMail | Effect.MakeMailLinks) => ()
       catch case NonFatal(e) => throw CannotSave(e)
 
     def tell(effect: Effect): Unit = effect match
       case Effect.Send(to, message)                    => clients.get(to).foreach(c => send(c.session, Json.encode(message)))
       case Effect.Close(id)                            => clients.get(id).foreach(c => close(c.session))
-      case _: (Effect.SaveChange | Effect.SaveEntry | Effect.SaveBookmark) => ()
+      case Effect.SendMail(mail)                       => sendMail.foreach(_(mail))
+      case Effect.MakeMailLinks(address, language)     => inputs.put(Input.MakeMailLinks(address, language))
+      case _: (Effect.SaveChange | Effect.SaveEntry | Effect.SaveBookmark | Effect.SaveMails) => ()
 
     def tick(): Unit =
       visitors.tidy()
@@ -167,7 +173,7 @@ class SnalloServer(
           client.heardAt = System.nanoTime()
           effects.lift(lastAnswer) match
             case Some(Effect.Send(_, message)) =>
-              val mayGoOn = !isFailedSignIn(message) || visitors.mayTryAgain(client.place)
+              val mayGoOn = !isAttempt(message) || visitors.mayTryAgain(client.place)
               send(client.session, Json.encode(message),
                 whenSent = if mayGoOn then client.session.demand() else client.session.disconnect())
             case _                             => client.session.demand()
@@ -178,6 +184,11 @@ class SnalloServer(
       case Input.Closed(id) =>
         clients.remove(id)
         state = core.closed(state, id)
+      case Input.MakeMailLinks(address, language) =>
+        val (next, effects) = core.mailLinks(state, address, language)
+        effects.foreach(save)
+        state = next
+        effects.foreach(tell)
       case Input.Tick => tick()
       case Input.Stop => ()
 
@@ -201,7 +212,9 @@ class SnalloServer(
     catch case e => onFatal(e) // everything: could not save, or something is wrong with the JVM, such as no memory left
     finally stopped.setTrue()
 
-  private def isFailedSignIn(message: ToClient): Boolean = message match
+  /** Something that a stranger should not be able to do again and again. */
+  private def isAttempt(message: ToClient): Boolean = message match
+    case _: ToClient.MailLinkAsked => true
     case ToClient.Failed(Reason.BadInvite | Reason.UnknownClient | Reason.BadSignature, _) => true
     case _                                                                                 => false
 

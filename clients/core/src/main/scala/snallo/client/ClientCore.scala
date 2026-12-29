@@ -10,7 +10,8 @@ enum Input:
     * @param place  from the address of the page, if any
     * @param unsent snalls that were written the last time, and were never confirmed
     */
-  case Started(saved: Option[SavedAccess], code: Option[InviteCode], place: Option[Path] = None, unsent: Vector[Outgoing] = Vector.empty)
+  case Started(saved: Option[SavedAccess], code: Option[InviteCode], place: Option[Path] = None, unsent: Vector[Outgoing] = Vector.empty,
+    nbrOfKnownClients: Option[Int] = None)
   /** @param profile is needed by someone who is new to snallo */
   case Join(profile: Option[Profile])
   case CheckUserId(userId: UserId)
@@ -45,6 +46,14 @@ enum Input:
   case InviteClient(snallian: SnallianId)
   case CloseInvitation
   case CloseNotice
+  /** Send a code to this address, to see if it belongs to the user. */
+  case SetMail(address: String, language: String)
+  case ConfirmMail(code: String)
+  /** The user does not want to confirm the address, or wants to write another. */
+  case ForgetMailCode
+  case RemoveMail
+  /** The user has lost all clients, and wants a link by mail. */
+  case AskForWayBack(address: String, language: String)
 
 /** What a client saves together with its key. Its id is known when the server has accepted the key. */
 case class SavedAccess(code: InviteCode, client: Option[ClientId])
@@ -88,8 +97,8 @@ object ClientCore:
 
   /** @param now milliseconds, according to the clock where the client runs */
   def receive(state: ClientState, input: Input, now: Long): Result = input match
-    case Input.Started(saved, code, place, unsent) =>
-      started(state.copy(outbox = unsent, place = place.orElse(state.place)), saved, code, now)
+    case Input.Started(saved, code, place, unsent, nbrOfKnownClients) =>
+      started(state.copy(outbox = unsent, nbrOfKnownClients = nbrOfKnownClients.orElse(state.nbrOfKnownClients), place = place.orElse(state.place)), saved, code, now)
 
     case Input.Join(profile) => state.access match
       case Invited(code, invite) =>
@@ -172,6 +181,21 @@ object ClientCore:
     case Input.CloseInvitation        => (state.copy(invitation = None), Vector.empty)
     case Input.CloseNotice            => (state.copy(notice = None), Vector.empty)
 
+    case Input.SetMail(address, language) =>
+      if state.isOnline && Validate.isMailAddress(address) then ask(state.copy(mailProblem = None), now, ToServer.SetMail(address, language))
+      else (state, Vector.empty)
+    case Input.ConfirmMail(code) =>
+      if state.isOnline then ask(state.copy(mailProblem = None), now, ToServer.ConfirmMail(code)) else (state, Vector.empty)
+    case Input.ForgetMailCode => (state.copy(mailToConfirm = None, mailProblem = None), Vector.empty)
+    case Input.RemoveMail => state.mail match
+      case Some(address) if state.isOnline => ask(state, now, ToServer.RemoveMail(address))
+      case _                               => (state, Vector.empty)
+
+    case Input.AskForWayBack(address, language) =>
+      if state.isOutside && !state.isAskingForWayBack && Validate.isMailAddress(address) then
+        connect(state.copy(wayBack = Some(WayBack.Asking(address, language)), nbrOfFailedAttempts = 0), now)
+      else (state, Vector.empty)
+
   private def started(state: ClientState, saved: Option[SavedAccess], code: Option[InviteCode], now: Long): Result =
     (saved, code) match
       case (Some(SavedAccess(old, Some(client))), _) =>
@@ -201,7 +225,7 @@ object ClientCore:
   private def offline(state: ClientState, now: Long): ClientState =
     val isWelcome = state.access match
       case _: (Invited | Joining | Joined) => true
-      case _                               => false
+      case _                               => state.isAskingForWayBack
     val delay = (1000L << state.nbrOfFailedAttempts.min(5)).min(MaxRetryDelay)
     state.copy(
       link = Offline(retryAt = Option.when(isWelcome)(now + delay)),
@@ -245,9 +269,10 @@ object ClientCore:
   private def snall(outgoing: Outgoing): ToServer = ToServer.Snall(outgoing.leaf, outgoing.sendId, outgoing.content)
 
   private def received(state: ClientState, message: ToClient, now: Long): Result = message match
-    case ToClient.Welcome(_, challenge) =>
-      val next = state.copy(link = SigningIn(challenge))
+    case ToClient.Welcome(_, challenge, canMail) =>
+      val next = state.copy(link = SigningIn(challenge), canMail = canMail)
       if state.link != WaitingForWelcome then (state, Vector.empty)
+      else if state.isOutside then askForWayBack(next, now)
       else state.access match
         case Invited(code, _) => ask(next, now, ToServer.LookAtInvite(code))
         case _                => (next.copy(waitingSince = Some(now)), Vector(Sign(challenge)))
@@ -258,6 +283,17 @@ object ClientCore:
       (state.copy(checkedUserId = Some(CheckedUserId(userId, suggestion))), Vector.empty)
 
     case in: ToClient.SignedIn => signedIn(state, in, now)
+
+    case ToClient.MailLinkAsked(address) => disconnect(state.copy(wayBack = Some(WayBack.Asked(address))), now)
+
+    case ToClient.OwnClients(nbrOfClients, latest) =>
+      val isNew = state.nbrOfKnownClients.exists(_ < nbrOfClients)
+      val next = state.copy(ownClients = Some(OwnClients(nbrOfClients, latest)), nbrOfKnownClients = Some(nbrOfClients))
+      (if isNew then next.copy(notice = Some(Notice.NewClient)) else next, Vector.empty)
+
+    case ToClient.MailCodeSent(address) => (state.copy(mailToConfirm = Some(address)), Vector.empty)
+    case ToClient.MailChanged(address) =>
+      (state.copy(mail = address, mailToConfirm = None, mailProblem = None), Vector.empty)
 
     case ToClient.Introduced(snallians) =>
       val ids = snallians.map(_.id).toSet
@@ -288,6 +324,11 @@ object ClientCore:
       val outbox = state.outbox.map(o => if o.sendId == sendId then o.copy(problem = Some(reason)) else o)
       (state.copy(outbox = outbox), Vector.empty)
 
+    case ToClient.Failed(reason @ (Reason.BadMailCode | Reason.TooManyMails), None) =>
+      (state.copy(mailProblem = Some(reason)), Vector.empty)
+
+    case ToClient.Failed(_, None) if state.isAskingForWayBack => disconnect(state.copy(wayBack = Some(WayBack.Impossible)), now)
+
     case ToClient.Failed(reason, None) =>
       if !state.isOnline then notSignedIn(state, reason, now)
       else
@@ -295,6 +336,11 @@ object ClientCore:
         state.access match
           case Joined(client, Some(_)) if reason == Reason.BadInvite => (told.copy(access = Joined(client)), Vector(ForgetLink))
           case _                                                     => (told, Vector.empty)
+
+  private def askForWayBack(state: ClientState, now: Long): Result = state.wayBack match
+    case Some(WayBack.Asking(address, language)) if state.canMail => ask(state, now, ToServer.AskForMailLink(address, language))
+    case Some(_: WayBack.Asking) => disconnect(state.copy(wayBack = Some(WayBack.Impossible)), now)
+    case _                       => disconnect(state, now)
 
   private def inviteFound(state: ClientState, code: InviteCode, invite: InviteInfo, now: Long): Result = state.access match
     case Invited(`code`, _) => askAboutUserId(state.copy(access = Invited(code, Some(invite))), now)
@@ -344,6 +390,8 @@ object ClientCore:
       branches = in.branches.toVector,
       leaves = in.leaves.toVector,
       groupInvites = Map.empty, // they come after this message
+      mail = None,              // so does this, if there is one
+      nbrOfKnownClients = if save.isEmpty then state.nbrOfKnownClients else None, // it may have been about someone else
       histories = state.histories.filter((id, _) => ids(id)),
       bookmarks = known ++ readOffline.map(b => b.leaf -> b.nr),
       place = found.orElse(state.place),

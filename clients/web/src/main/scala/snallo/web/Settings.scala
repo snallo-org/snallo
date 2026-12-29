@@ -1,6 +1,7 @@
 package snallo.web
 
-import com.raquo.laminar.api.L.*
+import snallo.client.{ClientState, Input}
+import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 
 /** What the user has chosen in this client. */
@@ -27,10 +28,11 @@ object Settings:
     onClick --> (_ => isShown.set(true)),
   )
 
-  val dialog: Signal[Option[HtmlElement]] = isShown.signal.distinct.map(Option.when(_)(newDialog))
+  def dialog(state: Signal[ClientState], tell: Input => Unit): Signal[Option[HtmlElement]] =
+    isShown.signal.distinct.map(Option.when(_)(newDialog(state, tell)))
 
   /** It stays when the language changes, so that the keyboard focus is not lost. */
-  private def newDialog: HtmlElement =
+  private def newDialog(state: Signal[ClientState], tell: Input => Unit): HtmlElement =
     val texts = language.map(_.texts)
     def close(): Unit = isShown.set(false)
     Dialog(texts.map(_.settings), close,
@@ -40,6 +42,8 @@ object Settings:
         choice(None, texts.map(_.sameAsBrowser(Language.best(preferred).name))),
         Language.values.toSeq.map(l => choice(Some(l), Val(l.name))),
       ),
+      child.maybe <-- state.map(s => s.me.isDefined && s.canMail).distinct.combineWith(language)
+        .map((isPossible, l) => Option.when(isPossible)(MailForms(state, l, tell).ownAddress)),
       button(cls := "main", tpe := "button", child.text <-- texts.map(_.close), onClick --> (_ => close())),
     )
 

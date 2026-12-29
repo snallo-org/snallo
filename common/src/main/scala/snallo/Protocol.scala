@@ -22,6 +22,16 @@ object Protocol:
   /** An invitation can be used for this long. */
   val InviteDays = 7
 
+  /** A link that is sent by mail, to someone who has lost all clients, works for this long. */
+  val MailLinkMinutes = 60
+
+  /** The code that shows that a mail address belongs to a Snallian. */
+  val MailCodeMinutes = 30
+  val MailCodeLength = 6
+
+  /** How many mails of the same kind snallo sends to the same address, or for the same Snallian. */
+  val MaxNbrOfMailsPerDay = 5
+
   /** What a client signs. The prefix makes the signature useless for anything else than signing in to snallo. */
   def textToSign(challenge: Challenge): String = s"snallo-1:${challenge.value}"
 
@@ -32,12 +42,16 @@ enum ToServer:
   case CheckUserId(code: InviteCode, userId: UserId)
   case AcceptInvite(code: InviteCode, key: PublicKey, signature: Signature, profile: Option[Profile])
   case SignIn(client: ClientId, signature: Signature)
+  case AskForMailLink(address: String, language: String)
   case JoinLeaf(code: InviteCode)
   case CreateLeaf(path: Path, leafType: LeafType)
   case Invite(leaf: LeafId, name: String)
   case InviteGroup(leaf: LeafId, maxNbrOfPeople: Int)
   case CloseGroupInvite(leaf: LeafId)
   case InviteClient(snallian: SnallianId)
+  case SetMail(address: String, language: String)
+  case ConfirmMail(code: String)
+  case RemoveMail(address: String)
   case Snall(leaf: LeafId, sendId: SendId, content: Content)
   case ReadLatest(leaf: LeafId, maxNbrOfItems: Int)
   case ReadAfter(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)
@@ -46,12 +60,16 @@ enum ToServer:
 
 /** From the server to a client. */
 enum ToClient:
-  case Welcome(version: Int, challenge: Challenge)
+  case Welcome(version: Int, challenge: Challenge, canMail: Boolean)
   case InviteFound(code: InviteCode, invite: InviteInfo)
   case UserIdChecked(userId: UserId, suggestion: UserId)
   case SignedIn(
     snallian: SnallianId, client: ClientId, snallians: Seq[Snallian], branches: Seq[Path], leaves: Seq[Leaf], bookmarks: Seq[Bookmark]
   )
+  case MailLinkAsked(address: String)
+  case OwnClients(nbrOfClients: Int, latest: Millis)
+  case MailCodeSent(address: String)
+  case MailChanged(address: Option[String])
   case Introduced(snallians: Seq[Snallian])
   case LeafChanged(leaf: Leaf)
   case Invited(name: String, code: InviteCode)
@@ -71,4 +89,4 @@ enum InviteInfo:
   case ForClient(name: String)
 
 enum Reason:
-  case WrongVersion, BadInvite, BadUserId, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownLeaf, PathTaken, BadMessage
+  case WrongVersion, BadInvite, BadUserId, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownLeaf, PathTaken, BadMailCode, TooManyMails, BadMessage

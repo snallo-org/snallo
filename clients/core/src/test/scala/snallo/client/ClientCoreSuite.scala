@@ -45,7 +45,7 @@ class ClientCoreSuite extends munit.FunSuite:
     /** From an open connection until the server has accepted the client. */
     def signIn(): Vector[Effect] =
       assertEquals(receive(Input.Opened), Vector(Effect.Send(ToServer.Hello(Protocol.Version))))
-      assertEquals(hear(ToClient.Welcome(Protocol.Version, challenge)), Vector(Effect.Sign(challenge)))
+      assertEquals(hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true)), Vector(Effect.Sign(challenge)))
       assertEquals(sent(receive(Input.Signed(challenge, PublicKey("key"), Signature("signature")))).size, 1)
       hear(signedIn)
 
@@ -62,7 +62,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.receive(Input.Started(None, Some(code))), Vector(Effect.Connect))
     assertEquals(f.state.access, Access.Invited(code, None))
     f.receive(Input.Opened)
-    assertEquals(f.hear(ToClient.Welcome(Protocol.Version, challenge)), Vector(Effect.Send(ToServer.LookAtInvite(code))))
+    assertEquals(f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true)), Vector(Effect.Send(ToServer.LookAtInvite(code))))
     f.hear(ToClient.InviteFound(code, invite))
     assertEquals(f.state.access, Access.Invited(code, Some(invite)))
     f
@@ -86,7 +86,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.receive(Input.CheckUserId(bo.userId)), Vector.empty)
     assertEquals(f.after(1000), Vector(Effect.Connect))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     val question = Vector(Effect.Send(ToServer.CheckUserId(code, bo.userId)))
     assertEquals(f.hear(ToClient.InviteFound(code, InviteInfo.ForPerson(None, None))), question)
     f.receive(Input.Closed)
@@ -109,7 +109,7 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = Fixture()
     f.receive(Input.Started(None, Some(code)))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     f.hear(ToClient.Failed(Reason.BadInvite, None))
     assertEquals(f.state.access, Access.Refused(Reason.BadInvite))
 
@@ -211,21 +211,21 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = Fixture()
     f.receive(Input.Started(Some(SavedAccess(code, None)), None))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     val (key, signature) = (PublicKey("key"), Signature("signature"))
     val join = Vector(Effect.Send(ToServer.AcceptInvite(code, key, signature, None)))
     assertEquals(f.receive(Input.Signed(challenge, key, signature)), join)
     f.receive(Input.Closed)
     assertEquals(f.after(1000), Vector(Effect.Connect))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     assertEquals(f.receive(Input.Signed(challenge, key, signature)), join)
 
   test("linkWorksOnce: a refused link is not tried again, but another link can be used"):
     val f = Fixture()
     f.receive(Input.Started(Some(SavedAccess(code, None)), Some(code)))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     assertEquals(f.hear(ToClient.Failed(Reason.BadInvite, None)), Vector(Effect.Disconnect))
     assertEquals(f.state.access, Access.Refused(Reason.BadInvite))
     assertEquals(f.after(100_000), Vector.empty)
@@ -249,7 +249,7 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = Fixture()
     f.receive(Input.Started(Some(saved), Some(otherCode)))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     f.hear(ToClient.Failed(Reason.UnknownClient, None))
     assertEquals(f.state.access, Access.Invited(otherCode))
 
@@ -257,7 +257,7 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = Fixture()
     f.receive(Input.Started(Some(saved), None))
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     f.receive(Input.Closed)
     assertEquals(f.receive(Input.Signed(challenge, PublicKey("key"), Signature("s"))), Vector.empty)
 
@@ -378,7 +378,7 @@ class ClientCoreSuite extends munit.FunSuite:
       val f = Fixture()
       f.receive(Input.Started(Some(saved), link))
       f.receive(Input.Opened)
-      f.hear(ToClient.Welcome(Protocol.Version, challenge))
+      f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
       f.receive(Input.CannotSign)
       assertEquals(f.state.access, expected)
 
@@ -393,7 +393,7 @@ class ClientCoreSuite extends munit.FunSuite:
     f.receive(Input.Opened)
     isReplaced(f)
     f.receive(Input.Opened)
-    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
     isReplaced(f)
     f.signIn()
     f.hear(entries(Seq.empty, 0))
@@ -436,6 +436,78 @@ class ClientCoreSuite extends munit.FunSuite:
     f.hear(ToClient.GroupInviteChanged(family.id, None))
     assertEquals(f.state.groupInvites, Map.empty)
 
+  test("mailAddress: the user confirms an address with a code, and is told if it was wrong"):
+    val f = online()
+    assertEquals(f.receive(Input.SetMail("alma", "sv")), Vector.empty)
+    assertEquals(f.sent(f.receive(Input.SetMail("alma@example.org", "sv"))), Vector(ToServer.SetMail("alma@example.org", "sv")))
+    f.hear(ToClient.MailCodeSent("alma@example.org"))
+    assertEquals(f.state.mailToConfirm, Some("alma@example.org"))
+    f.receive(Input.ConfirmMail("000000"))
+    f.hear(ToClient.Failed(Reason.BadMailCode, None))
+    assertEquals((f.state.mailProblem, f.state.notice), (Some(Reason.BadMailCode), None))
+    f.receive(Input.ConfirmMail("123456"))
+    assertEquals(f.state.mailProblem, None)
+    f.hear(ToClient.MailChanged(Some("alma@example.org")))
+    assertEquals((f.state.mail, f.state.mailToConfirm), (Some("alma@example.org"), None))
+    assertEquals(f.receive(Input.RemoveMail), Vector(Effect.Send(ToServer.RemoveMail("alma@example.org"))))
+    f.hear(ToClient.MailChanged(None))
+    assertEquals(f.state.mail, None)
+
+  test("addOwnClient: the user is told about a new client, also one that came while this one was away"):
+    val f = online()
+    f.hear(ToClient.OwnClients(1, Millis(1)))
+    assertEquals(f.state.notice, None)
+    f.receive(Input.Closed)
+    f.after(2000)
+    f.signIn()
+    f.hear(ToClient.OwnClients(2, Millis(2)))
+    assertEquals(f.state.notice, Some(Notice.NewClient))
+    for (known, notice) <- Seq(Some(1) -> Some(Notice.NewClient), Some(2) -> None, None -> None) do
+      val opened = Fixture() // the page was closed for a while
+      opened.receive(Input.Started(Some(saved), None, nbrOfKnownClients = known))
+      opened.signIn()
+      opened.hear(ToClient.OwnClients(2, Millis(2)))
+      assertEquals(opened.state.notice, notice)
+    val other = invited(InviteInfo.ForClient("Alma")) // what is known is about someone who used this web browser before
+    other.state = other.state.copy(nbrOfKnownClients = Some(1))
+    other.receive(Input.Join(None))
+    other.receive(Input.KeySaved(code))
+    other.receive(Input.Signed(challenge, PublicKey("key"), Signature("signature")))
+    other.hear(signedIn)
+    other.hear(ToClient.OwnClients(2, Millis(2)))
+    assertEquals(other.state.notice, None)
+
+  test("wayBack: someone without a client connects only to ask for a link by mail"):
+    for (link, access) <- Seq(None -> Access.NoInvitation, Some(code) -> Access.Refused(Reason.BadInvite)) do
+      val f = Fixture()
+      f.receive(Input.Started(None, link))
+      if link.isDefined then
+        f.receive(Input.Opened)
+        f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
+        f.hear(ToClient.Failed(Reason.BadInvite, None))
+      assertEquals(f.state.access, access)
+      val ask = Input.AskForWayBack("alma@example.org", "sv")
+      assertEquals(f.receive(ask).last, Effect.Connect)
+      assertEquals(f.receive(ask), Vector.empty)
+      f.receive(Input.Closed) // it tries again
+      assertEquals(f.after(2000), Vector(Effect.Connect))
+      f.receive(Input.Opened)
+      val asked = f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true))
+      assertEquals(asked, Vector(Effect.Send(ToServer.AskForMailLink("alma@example.org", "sv"))))
+      assertEquals(f.hear(ToClient.MailLinkAsked("alma@example.org")), Vector(Effect.Disconnect))
+      assertEquals(f.state.wayBack, Some(WayBack.Asked("alma@example.org")))
+      assertEquals(f.after(100_000), Vector.empty)
+      assertEquals(f.state.access, access)
+
+  test("wayBack: a server that cannot send mail"):
+    val f = Fixture()
+    f.receive(Input.Started(None, None))
+    f.receive(Input.AskForWayBack("alma@example.org", "sv"))
+    f.receive(Input.Opened)
+    assertEquals(f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = false)), Vector(Effect.Disconnect))
+    assertEquals(f.state.wayBack, Some(WayBack.Impossible))
+    assertEquals(f.after(100_000), Vector.empty)
+
   test("protocolVersion: a client that is too old does not go on trying"):
     val f = Fixture()
     f.receive(Input.Started(Some(saved), None))
@@ -472,7 +544,7 @@ class ClientCoreSuite extends munit.FunSuite:
         def answer(m: ToClient) = toClient(i) :+= m
         def read(found: Vector[Entry]) = answer(ToClient.Entries(family.id, found, log.lastNr))
         message match
-          case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge))
+          case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge, canMail = true))
           case _: ToServer.SignIn =>
             isSignedIn(i) = true
             answer(ToClient.SignedIn(snallians(i).id, client, snallians, Seq.empty, Seq(family), Seq.empty))

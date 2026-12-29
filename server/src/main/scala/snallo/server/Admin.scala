@@ -7,6 +7,7 @@ object RealEnv extends Env:
   def now(): Millis = Millis(System.currentTimeMillis())
   def newId(): String = Crypto.randomText(nbrOfBytes = 12)
   def newSecret(): String = Crypto.randomText(nbrOfBytes = 24)
+  def newDigits(nbrOfDigits: Int): String = Crypto.randomDigits(nbrOfDigits)
 
 /** What an admin can do by running a command on the server, while the server is stopped. Left says what is wrong. */
 class Admin(store: StateStore, env: Env):

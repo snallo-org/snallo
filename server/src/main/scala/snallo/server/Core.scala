@@ -16,11 +16,20 @@ case class Connection(challenge: Option[Challenge] = None, client: Option[Client
 /** What is saved when a Snallian has read further in a leaf. */
 case class BookmarkMoved(snallian: SnallianId, leaf: LeafId, nr: EntryNr)
 
+/** The mail address of a Snallian, which has been confirmed. It is written in small letters. Only the Snallian gets to know it. */
+case class MailAddress(snallian: SnallianId, address: String)
+
+/** A code has been sent to the address, to see if it belongs to the Snallian. */
+case class UnconfirmedMail(address: String, code: String, until: Millis, attemptsLeft: Int)
+
 case class State(
   registry: Registry = Registry(),
   logs: Map[LeafId, EventLog] = Map.empty, // one for each leaf in the registry
   bookmarks: Map[SnallianId, Map[LeafId, EntryNr]] = Map.empty,
+  mails: Map[SnallianId, String] = Map.empty,
   connections: Map[ConnectionId, Connection] = Map.empty,
+  unconfirmedMails: Map[SnallianId, UnconfirmedMail] = Map.empty,
+  quota: MailQuota = MailQuota(),
 ):
   /** The last entry in the leaf that the Snallian has read. The first entry has number 1. */
   def bookmark(snallian: SnallianId, leaf: LeafId): EntryNr =
@@ -35,19 +44,28 @@ enum Effect:
   case SaveChange(change: Change)
   case SaveEntry(leaf: LeafId, entry: Entry)
   case SaveBookmark(moved: BookmarkMoved)
+  /** All of them, instead of those that were saved before. */
+  case SaveMails(mails: Seq[MailAddress])
   case Send(to: ConnectionId, message: ToClient)
   case Close(connection: ConnectionId)
+  case SendMail(mail: Mail)
+  /** Give this to `mailLinks` later, when the answer has been sent. The time it takes then tells nothing about if the address is known. */
+  case MakeMailLinks(address: String, language: String)
 
 /** What the core needs from the outside: time, randomness and cryptography. Tests can decide what they are. */
 trait Env:
   def now(): Millis
   def newId(): String
   def newSecret(): String
+  /** Random digits that a person can copy. */
+  def newDigits(nbrOfDigits: Int): String
   def hash(code: InviteCode): String
   def isSigned(challenge: Challenge, key: PublicKey, signature: Signature): Boolean
 
-/** The rules of the server, without network and files: a state and a message give a new state and some effects. */
-class Core(env: Env):
+/** The rules of the server, without network and files: a state and a message give a new state and some effects.
+  * @param canMail if there is a mail server
+  */
+class Core(env: Env, canMail: Boolean = false):
   import Effect.*, Reason.*
 
   type Result = (State, Vector[Effect])
@@ -75,7 +93,7 @@ class Core(env: Env):
       case (Hello(Protocol.Version), _) =>
         val challenge = Challenge(env.newSecret())
         val next = withConnection(state, from, connection.copy(challenge = Some(challenge)))
-        (next, Vector(Send(from, ToClient.Welcome(Protocol.Version, challenge))))
+        (next, Vector(Send(from, ToClient.Welcome(Protocol.Version, challenge, canMail))))
 
       case (Hello(_), _) =>
         val (next, effects) = failed(state, from, WrongVersion)
@@ -114,7 +132,15 @@ class Core(env: Env):
             _      <- check(env.isSigned(challenge, client.key, signature), BadSignature)
           yield signedIn(used, from, client)
 
-      case (_: LookAtInvite | _: CheckUserId | _: AcceptInvite | _: SignIn, None) => failed(state, from, BadMessage)
+      // The answer is always the same, so that nobody can find out who has which address.
+      case (AskForMailLink(address, language), Some(_)) =>
+        orFailed(state, from):
+          for
+            _ <- check(canMail, NotAllowed)
+            _ <- check(Validate.isMailAddress(address), BadMessage)
+          yield (state, Vector(Send(from, ToClient.MailLinkAsked(address)), MakeMailLinks(address, language)))
+
+      case (_: LookAtInvite | _: CheckUserId | _: AcceptInvite | _: SignIn | _: AskForMailLink, None) => failed(state, from, BadMessage)
       case (snall: Snall, _) => failed(state, from, NotSignedIn, Some(snall.sendId))
       case _                 => failed(state, from, NotSignedIn)
 
@@ -129,7 +155,8 @@ class Core(env: Env):
         val info = invite.inviteFor match
           case InviteFor.Person(_, by, leaf) => InviteInfo.ForPerson(by.flatMap(nameOf), leaf.flatMap(pathOf))
           case InviteFor.Group(by, leaf, _, _)  => InviteInfo.ForPerson(nameOf(by), pathOf(leaf))
-          case InviteFor.NewClient(snallian) => InviteInfo.ForClient(nameOf(snallian).getOrElse(""))
+          case InviteFor.NewClient(snallian)  => InviteInfo.ForClient(nameOf(snallian).getOrElse(""))
+          case InviteFor.LostClient(snallian) => InviteInfo.ForClient(nameOf(snallian).getOrElse(""))
         (state, Vector(Send(from, ToClient.InviteFound(code, info))))
 
   private def join(
@@ -137,13 +164,21 @@ class Core(env: Env):
   ): Either[Reason, Result] =
     val clientId = ClientId(env.newId())
     inviteFor match
-      case InviteFor.NewClient(snallian) =>
-        val client = Client(clientId, snallian, key)
-        val (next, saved) = change(state, Change.ClientJoined(codeHash, client, env.now()))
-        val (last, sent) = signedIn(next, from, client)
-        Right((last, saved ++ sent))
+      case InviteFor.NewClient(snallian)  => Right(joinAgain(state, from, codeHash, Client(clientId, snallian, key)))
+      case InviteFor.LostClient(snallian) => Right(joinAgain(state, from, codeHash, Client(clientId, snallian, key)))
       case InviteFor.Person(_, invitedBy, joined) => joinAsNew(state, from, codeHash, clientId, invitedBy, joined, key, profile)
       case InviteFor.Group(invitedBy, joined, _, _) => joinAsNew(state, from, codeHash, clientId, Some(invitedBy), Some(joined), key, profile)
+
+  /** The other clients of the Snallian are told, in case it was someone else who had got hold of the link. */
+  private def joinAgain(state: State, from: ConnectionId, codeHash: String, client: Client): Result =
+    val (next, saved) = change(state, Change.ClientJoined(codeHash, client, env.now()))
+    val told = toOwnClients(next, client.snallian, ownClients(next, client.snallian)) // the new one is not signed in yet
+    val (last, sent) = signedIn(next, from, client)
+    (last, saved ++ sent ++ told)
+
+  private def ownClients(state: State, snallian: SnallianId): ToClient =
+    val clients = state.registry.clientsOf(snallian)
+    ToClient.OwnClients(clients.size, Millis(clients.flatMap(state.registry.joinedAt.get).map(_.value).maxOption.getOrElse(0L)))
 
   private def joinAsNew(
     state: State, from: ConnectionId, codeHash: String, clientId: ClientId, invitedBy: Option[SnallianId], joined: Option[LeafId],
@@ -172,7 +207,9 @@ class Core(env: Env):
     val branches = state.registry.snallians.get(client.snallian).toSeq.flatMap(state.registry.branchesOf)
     val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), branches, leaves, bookmarks)
     val groups = leaves.filter(_.canInvite(client.snallian)).flatMap(l => groupInvite(state, l.id).map(g => ToClient.GroupInviteChanged(l.id, Some(g))))
-    (withConnection(state, from, Connection(client = Some(client))), (message +: groups).toVector.map(Send(from, _)))
+    val mail = state.mails.get(client.snallian).map(address => ToClient.MailChanged(Some(address)))
+    val all = Vector(message, ownClients(state, client.snallian)) ++ mail ++ groups
+    (withConnection(state, from, Connection(client = Some(client))), all.map(Send(from, _)))
 
   /** None if there is no link for a group, or if it is too old. */
   private def groupInvite(state: State, leaf: LeafId): Option[GroupInvite] =
@@ -199,7 +236,7 @@ class Core(env: Env):
   private def afterSignIn(state: State, from: ConnectionId, snallian: SnallianId, message: ToServer): Result =
     import ToServer.*
     message match
-      case _: (Hello | CheckUserId | AcceptInvite | SignIn) => failed(state, from, BadMessage)
+      case _: (Hello | CheckUserId | AcceptInvite | SignIn | AskForMailLink) => failed(state, from, BadMessage)
 
       case LookAtInvite(code) => lookAtInvite(state, from, code)
 
@@ -267,6 +304,12 @@ class Core(env: Env):
             owner <- state.registry.snallians.get(ownerId).toRight(NotAllowed)
           yield sendInvite(state, from, owner.name, InviteFor.NewClient(ownerId))
 
+      case SetMail(address, language) => sendMailCode(state, from, snallian, address, language)
+      case ConfirmMail(code)          => confirmMail(state, from, snallian, code)
+      case RemoveMail(address) =>
+        if state.mails.get(snallian).contains(address) then withMail(state, snallian, None)
+        else (state, Vector(Send(from, ToClient.MailChanged(state.mails.get(snallian)))))
+
       case Snall(leaf, sendId, content) => snall(state, from, snallian, leaf, sendId, content)
 
       case ReadLatest(leaf, maxNbrOfItems)     => read(state, from, snallian, leaf)(_.latest(maxNbrOfItems))
@@ -280,14 +323,71 @@ class Core(env: Env):
             if moved.nonEmpty then (next, moved)
             else (state, Vector(Send(from, ToClient.MarkedRead(leaf, state.bookmark(snallian, leaf)))))
 
+  private def sendMailCode(state: State, from: ConnectionId, snallian: SnallianId, text: String, language: String): Result =
+    val address = text.toLowerCase
+    orFailed(state, from):
+      for
+        _     <- check(canMail, NotAllowed)
+        _     <- check(Validate.isMailAddress(address), BadMessage)
+        self  <- state.registry.snallians.get(snallian).toRight(NotAllowed)
+        now    = env.now()
+        max    = Protocol.MaxNbrOfMailsPerDay
+        quota <- state.quota.withOneMore(now, s"code to $address" -> max, s"code for ${snallian.value}" -> max, "code" -> MailQuota.MaxInTotal)
+                   .toRight(TooManyMails)
+      yield
+        val code = env.newDigits(Protocol.MailCodeLength)
+        val until = Millis(now.value + Protocol.MailCodeMinutes * 60L * 1000)
+        val waiting = state.unconfirmedMails + (snallian -> UnconfirmedMail(address, code, until, Core.MaxNbrOfMailAttempts))
+        (
+          state.copy(unconfirmedMails = waiting, quota = quota),
+          Vector(Send(from, ToClient.MailCodeSent(address)), SendMail(Mail.Code(address, language, self.userId, code))),
+        )
+
+  private def confirmMail(state: State, from: ConnectionId, snallian: SnallianId, code: String): Result =
+    state.unconfirmedMails.get(snallian).filter(_.until.value >= env.now().value) match
+      case Some(mail) if mail.code == code =>
+        withMail(state.copy(unconfirmedMails = state.unconfirmedMails - snallian), snallian, Some(mail.address))
+      case Some(mail) if mail.attemptsLeft > 1 =>
+        val fewer = mail.copy(attemptsLeft = mail.attemptsLeft - 1)
+        failed(state.copy(unconfirmedMails = state.unconfirmedMails + (snallian -> fewer)), from, BadMailCode)
+      case _ => failed(state.copy(unconfirmedMails = state.unconfirmedMails - snallian), from, BadMailCode)
+
+  /** Links that have been sent to the address before do not work any more. */
+  private def withMail(state: State, snallian: SnallianId, address: Option[String]): Result =
+    val (closed, saved) = state.registry.linksForLost(snallian).foldLeft((state, Vector.empty[Effect])):
+      case ((s, effects), codeHash) =>
+        val (next, more) = change(s, Change.InviteClosed(codeHash, env.now()))
+        (next, effects ++ more)
+    val next = closed.copy(mails = address.fold(state.mails - snallian)(a => state.mails + (snallian -> a)))
+    val all = next.mails.map(MailAddress(_, _)).toSeq.sortBy(_.snallian.value)
+    (next, (saved :+ SaveMails(all)) ++ toOwnClients(next, snallian, ToClient.MailChanged(address)))
+
+  /** A mail with one link for each Snallian who has this address. Nothing happens if there is none, or if too many have been sent. */
+  def mailLinks(state: State, text: String, language: String): Result =
+    val address = text.toLowerCase
+    val owners = state.mails.collect { case (snallian, `address`) => snallian }.toSeq.flatMap(state.registry.snallians.get).sortBy(_.userId.value)
+    val limits = Seq(s"link to $address" -> Protocol.MaxNbrOfMailsPerDay, "link" -> MailQuota.MaxInTotal)
+    // Only for addresses that are known, so that a stranger cannot fill the memory with others.
+    state.quota.withOneMore(env.now(), limits*).filter(_ => canMail && owners.nonEmpty) match
+      case None => (state, Vector.empty)
+      case Some(quota) =>
+        val start = (state.copy(quota = quota), Vector.empty[Effect], Vector.empty[(UserId, InviteCode)])
+        val (next, saved, links) = owners.foldLeft(start):
+          case ((s, effects, links), owner) =>
+            val (invited, more, code) = invite(s, InviteFor.LostClient(owner.id))
+            (invited, effects ++ more, links :+ (owner.userId -> code))
+        (next, saved :+ SendMail(Mail.Links(address, language, links)))
+
+  private def toOwnClients(state: State, snallian: SnallianId, message: ToClient): Vector[Effect] =
+    state.connections.toVector.collect { case (id, c) if c.client.exists(_.snallian == snallian) => Send(id, message) }
+
   /** Only forward, since another client of the Snallian may have shown more. All clients of the Snallian are told, and nobody else. */
   private def moveBookmark(state: State, snallian: SnallianId, leaf: LeafId, nr: EntryNr): Result =
     val to = EntryNr(nr.value.min(state.logs(leaf).lastNr.value))
     if to.value <= state.bookmark(snallian, leaf).value then (state, Vector.empty)
     else
       val moved = BookmarkMoved(snallian, leaf, to)
-      val own = state.connections.toVector.collect { case (id, c) if c.client.exists(_.snallian == snallian) => id }
-      (state.withBookmark(moved), SaveBookmark(moved) +: own.map(Send(_, ToClient.MarkedRead(leaf, to))))
+      (state.withBookmark(moved), SaveBookmark(moved) +: toOwnClients(state, snallian, ToClient.MarkedRead(leaf, to)))
 
   private def readAll(state: State, snallian: SnallianId, leaves: Seq[LeafId]): Result =
     leaves.foldLeft((state, Vector.empty[Effect])):
@@ -382,3 +482,7 @@ class Core(env: Env):
 
   private def failed(state: State, to: ConnectionId, reason: Reason, sendId: Option[SendId] = None): Result =
     (state, Vector(Send(to, ToClient.Failed(reason, sendId))))
+
+object Core:
+  /** With so few, nobody can guess a code with six digits. */
+  private val MaxNbrOfMailAttempts = 5

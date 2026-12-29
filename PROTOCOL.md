@@ -23,12 +23,16 @@ This is how a snallo client talks to the server. The requirements are in
 | `CheckUserId` | `code`, `userId` | Ask if a userid is free. Only for someone with an invitation. |
 | `AcceptInvite` | `code`, `key`, `signature`, `profile` | Use an invitation, with the public key of the new client. `profile` is the userid and the name of a new Snallian, and null for one more client. |
 | `SignIn` | `client`, `signature` | Sign in with a client that has already joined. |
+| `AskForMailLink` | `address`, `language` | Send a link by mail to someone who has lost all clients. Before signing in. The answer is the same whether the address is known or not. |
 | `JoinLeaf` | `code` | Use an invitation to a leaf, for someone who already is a Snallian. |
 | `CreateLeaf` | `path`, `leafType` | Create a leaf in one's own branch. |
 | `Invite` | `leaf`, `name` | Create an invitation to a leaf. Only its owner may do this. |
 | `InviteGroup` | `leaf`, `maxNbrOfPeople` | Create an invitation to a leaf that many can use. It replaces the one before, if any. Only the owner of the leaf may do this. |
 | `CloseGroupInvite` | `leaf` | The invitation for a group cannot be used any more. |
 | `InviteClient` | `snallian` | Create an invitation for one more client. Snallians may only do this for themselves. |
+| `SetMail` | `address`, `language` | Send a code to a mail address, to see if it belongs to the Snallian. |
+| `ConfirmMail` | `code` | The code in the mail. |
+| `RemoveMail` | `address` | The Snallian does not want to have this address any more. |
 | `Snall` | `leaf`, `sendId`, `content` | Send a snall, which is what a message on snallo is called. The same `sendId` again gives no duplicate. |
 | `ReadLatest` | `leaf`, `maxNbrOfItems` | Ask for the newest entries. |
 | `ReadAfter` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
@@ -42,12 +46,16 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B","profile":{"userId":"alma","name":"Alma"}}
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B","profile":null}
 {"type":"SignIn","client":"d1","signature":"q80B"}
+{"type":"AskForMailLink","address":"alma@example.org","language":"sv"}
 {"type":"JoinLeaf","code":"kX3v"}
 {"type":"CreateLeaf","path":"/snallian/alma/family","leafType":"Channel"}
 {"type":"Invite","leaf":"c1","name":"Bo"}
 {"type":"InviteGroup","leaf":"c1","maxNbrOfPeople":40}
 {"type":"CloseGroupInvite","leaf":"c1"}
 {"type":"InviteClient","snallian":"m1"}
+{"type":"SetMail","address":"alma@example.org","language":"sv"}
+{"type":"ConfirmMail","code":"123456"}
+{"type":"RemoveMail","address":"alma@example.org"}
 {"type":"Snall","leaf":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
 {"type":"ReadLatest","leaf":"c1","maxNbrOfItems":50}
 {"type":"ReadAfter","leaf":"c1","nr":41,"maxNbrOfItems":50}
@@ -59,10 +67,14 @@ This is how a snallo client talks to the server. The requirements are in
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
+| `Welcome` | `version`, `challenge`, `canMail` | Answer to `Hello`. The challenge is random and new for each connection. `canMail` is false if the server has no mail server. |
 | `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name of the inviter and the path of the leaf, which both can be null. It is the same for a group. `ForClient` has the name of the Snallian. |
 | `UserIdChecked` | `userId`, `suggestion` | Answer to `CheckUserId`. The suggestion is the same userid if it is free, and otherwise one that is. |
 | `SignedIn` | `snallian`, `client`, `snallians`, `branches`, `leaves`, `bookmarks` | The client is accepted. Who you are, the Snallians you meet somewhere, the branches where you can create leaves, the leaves you can see, and how far you have read in each. |
+| `MailLinkAsked` | `address` | Answer to `AskForMailLink`. |
+| `OwnClients` | `nbrOfClients`, `latest` | How many clients you have, and when the latest was added. Comes after `SignedIn`, and when one is added. |
+| `MailCodeSent` | `address` | Answer to `SetMail`. The address is written in small letters. |
+| `MailChanged` | `address` | Your confirmed mail address, or null if there is none. Comes after `SignedIn` if there is one, and to all your clients when it changes. Nobody else is told. |
 | `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
 | `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member. |
 | `Invited` | `name`, `code` | Answer to `Invite`, `InviteGroup` and `InviteClient`: who it is for (the path of the leaf for a group), and the code to put in the link. |
@@ -72,11 +84,16 @@ This is how a snallo client talks to the server. The requirements are in
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
-{"type":"Welcome","version":2,"challenge":"9fQz"}
+{"type":"Welcome","version":2,"challenge":"9fQz","canMail":true}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
 {"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","userId":"alma","name":"Alma"}],"branches":["/snallian/alma"],"leaves":[{"id":"c2","path":"/snallian/alma/me","leafType":"Channel","owner":"m1","members":["m1"]},{"id":"c3","path":"/snallo/help","leafType":"Channel","owner":null,"members":[]}],"bookmarks":[{"leaf":"c2","nr":3},{"leaf":"c3","nr":0}]}
+{"type":"MailLinkAsked","address":"alma@example.org"}
+{"type":"OwnClients","nbrOfClients":2,"latest":1798041600000}
+{"type":"MailCodeSent","address":"alma@example.org"}
+{"type":"MailChanged","address":"alma@example.org"}
+{"type":"MailChanged","address":null}
 {"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
@@ -115,9 +132,14 @@ an `id` that never changes, and a **path** that says where it is and who can see
 | Leaves that one Snallian owns | 100 |
 | `sendId` | 64 UTF-16 units |
 | Age of an invitation | 7 days |
+| Age of a link that is sent by mail | 60 minutes |
+| Age of a code that is sent by mail | 30 minutes, and 5 attempts |
+| Mails with codes to one address, and for one Snallian | 5 in 24 hours |
+| Mails with links to one address | 5 in 24 hours |
+| Mails of each kind in total | 200 in 24 hours |
 | People who join with the same invitation for a group | 100 |
 | Connections from one address at the same time | 100 |
-| Failed attempts to sign in from one address | 30 in a minute |
+| Failed attempts to sign in, and `AskForMailLink`, from one address | 30 in a minute |
 | Entries in one answer | 200 |
 | A whole message to the server | 32 KiB, and 20 levels of nested JSON |
 
@@ -170,6 +192,17 @@ load the page, so it does not end up in log files.
 4. The new Snallian gets the leaf `me`, and becomes a member of the leaf of the invitation, if it was for one.
 
 Someone who already is a Snallian signs in as usual, and sends `LookAtInvite` and then `JoinLeaf`.
+
+## Mail address
+
+A Snallian can tell snallo a mail address, which is only used for getting back in without any client.
+
+1. The client sends `SetMail`, and the server sends a mail with a code of six digits. The client sends `ConfirmMail` with it.
+2. Someone who has lost all clients sends `AskForMailLink` after `Welcome`. If the address is known, a mail comes with one link for each
+   Snallian who has it. The link is an ordinary invitation for one more client, but works for a shorter time.
+3. The other clients of the Snallian get `OwnClients` when the link has been used.
+
+When an address is removed or replaced, it is also removed from the disk, and links that have been sent there stop working.
 
 ## Coming back after a break
 

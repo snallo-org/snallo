@@ -43,6 +43,8 @@ class MembersPanel(state: Signal[ClientState], language: Language, tell: Input =
     cls := "you",
     h2(texts.youAre),
     div(span(self.name), span(cls := "muted", self.userId.value)),
+    child.maybe <-- state.map(_.ownClients).distinct.map(_.filter(_.nbrOfClients > 1).map: own =>
+      p(cls := "muted nbr-of-clients", texts.ownClients(own.nbrOfClients, date(own.latest)))),
     button(
       tpe := "button", texts.addClient,
       disabled <-- canInvite.map(!_),

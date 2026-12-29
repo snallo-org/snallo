@@ -8,6 +8,7 @@ class StateStore(store: EventStore):
   import StateStore.{registryAfter, registryLog, given}
 
   private val bookmarkLog = "bookmarks"
+  private val mailLog = "mails"
   private def leafLog(id: LeafId): String = s"leaf-${id.value}"
 
   /** Left says what is wrong with the files. */
@@ -17,7 +18,8 @@ class StateStore(store: EventStore):
       registry = registryAfter(changes)
       logs    <- EventStore.allOrFirstProblem(registry.leaves.keys.toVector.map(id => loadLog(id).map(id -> _)))
       moved   <- store.readAll[BookmarkMoved](bookmarkLog)
-    yield moved.foldLeft(State(registry, logs.toMap))(withBookmark)
+      mails   <- store.readAll[MailAddress](mailLog)
+    yield moved.foldLeft(State(registry, logs.toMap, mails = mails.map(m => m.snallian -> m.address).toMap))(withBookmark)
 
   /** Never further than what there is to read, which could be less than before if a file has been restored. */
   private def withBookmark(state: State, moved: BookmarkMoved): State = state.logs.get(moved.leaf) match
@@ -39,6 +41,9 @@ class StateStore(store: EventStore):
 
   def save(moved: BookmarkMoved): Unit = store.append(bookmarkLog, moved)
 
+  /** Not added to a log, since an address that has been removed should be gone. */
+  def save(mails: Seq[MailAddress]): Unit = store.replaceAll(mailLog, mails)
+
 /** How changes are written on disk. As in the protocol, names in the code are names in the files. */
 object StateStore:
   private val registryLog = "registry"
@@ -53,3 +58,4 @@ object StateStore:
   given ReadWriter[InviteFor] = ReadWriter.derived
   given ReadWriter[Change]    = ReadWriter.derived
   given ReadWriter[BookmarkMoved] = ReadWriter.derived
+  given ReadWriter[MailAddress] = ReadWriter.derived

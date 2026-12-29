@@ -16,11 +16,17 @@ enum InviteFor:
     */
   case Group(invitedBy: SnallianId, leaf: LeafId, maxNbrOfPeople: Int, code: Option[InviteCode] = None)
   case NewClient(snallian: SnallianId)
+  /** As NewClient, but it was sent by mail to someone who has lost all clients, and works for a shorter time. */
+  case LostClient(snallian: SnallianId)
 
 /** An invitation that has not been used, or that is for a group, and when it was created. */
 case class OpenInvite(inviteFor: InviteFor, at: Millis, nbrOfJoined: Int = 0):
   /** It cannot be used after this. */
-  def until: Millis = Millis(at.value + Protocol.InviteDays * 24L * 60 * 60 * 1000)
+  def until: Millis =
+    val minutes = inviteFor match
+      case _: InviteFor.LostClient => Protocol.MailLinkMinutes.toLong
+      case _                       => Protocol.InviteDays * 24L * 60
+    Millis(at.value + minutes * 60 * 1000)
 
   def canBeUsed(now: Millis): Boolean = now.value <= until.value && !isFull
 
@@ -54,6 +60,7 @@ case class Registry(
   snallians: Map[SnallianId, Snallian] = Map.empty,
   inviters: Map[SnallianId, SnallianId] = Map.empty,
   clients: Map[ClientId, Client] = Map.empty,
+  joinedAt: Map[ClientId, Millis] = Map.empty,
   openInvites: Map[String, OpenInvite] = Map.empty,
   usedInvites: Map[String, Set[ClientId]] = Map.empty, // only those that let a client in
   topBranches: Map[Path, TopBranch] = Map.empty,       // only those that someone has been given
@@ -65,14 +72,14 @@ case class Registry(
     case LeafCreated(leaf, _) => withLeaf(leaf)
     case InviteCreated(codeHash, inviteFor, at) =>
       copy(openInvites = openInvites + (codeHash -> OpenInvite(inviteFor, at)))
-    case SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, _) =>
+    case SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, at) =>
       copy(
         snallians = snallians + (snallian.id -> snallian),
         inviters = inviters ++ invitedBy.map(snallian.id -> _),
-      ).withClient(codeHash, client).withLeaf(me).withMember(joined, snallian.id)
+      ).withClient(codeHash, client, at).withLeaf(me).withMember(joined, snallian.id)
     case MemberJoined(codeHash, leaf, snallian, _) =>
       withUsed(codeHash).withMember(Some(leaf), snallian)
-    case ClientJoined(codeHash, client, _) => withClient(codeHash, client)
+    case ClientJoined(codeHash, client, at) => withClient(codeHash, client, at)
     case InviteClosed(codeHash, _)         => copy(openInvites = openInvites - codeHash)
     case TopBranchGiven(branch, owner, at) => copy(topBranches = topBranches + (branch -> TopBranch(owner, at)))
     case TopBranchTakenBack(branch, _)     => copy(topBranches = topBranches - branch)
@@ -88,8 +95,9 @@ case class Registry(
   private def withMember(leaf: Option[LeafId], snallian: SnallianId): Registry =
     leaf.flatMap(leaves.get).filterNot(_.members.contains(snallian)).fold(this)(l => withLeaf(l.copy(members = l.members :+ snallian)))
 
-  private def withClient(codeHash: String, client: Client): Registry = withUsed(codeHash).copy(
+  private def withClient(codeHash: String, client: Client, at: Millis): Registry = withUsed(codeHash).copy(
     clients = clients + (client.id -> client),
+    joinedAt = joinedAt + (client.id -> at),
     usedInvites = usedInvites + (codeHash -> (usedInvites.getOrElse(codeHash, Set.empty) + client.id)),
   )
 
@@ -111,6 +119,12 @@ case class Registry(
       case InviteFor.Group(_, l, _, _) => l == leaf
       case _                        => false
     )
+
+  def clientsOf(snallian: SnallianId): Seq[ClientId] = clients.values.filter(_.snallian == snallian).map(_.id).toSeq
+
+  /** The links that have been sent by mail to this Snallian, as hashes of their codes. */
+  def linksForLost(snallian: SnallianId): Seq[String] =
+    openInvites.collect { case (codeHash, OpenInvite(InviteFor.LostClient(`snallian`), _, _)) => codeHash }.toSeq
 
   /** Where the Snallian can create leaves. */
   def branchesOf(snallian: Snallian): Seq[Path] =

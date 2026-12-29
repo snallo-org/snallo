@@ -72,7 +72,10 @@ The table at [snallo.org](https://snallo.org/#words) is for users, and the code 
 - Jetty does not throw when a closed connection is used. The callback is told instead.
 - Jetty: a listener has to ask for each message with `demand`. We do that after a message is handled, so a client cannot
   fill the queue.
-- `Mailer` waits for the mail server, up to 20 seconds for each answer. Never call it in the owner thread. What it returns can
+- `Mailer` waits for the mail server, up to 20 seconds for each answer. Never call it in the owner thread: `MailQueue` does it. What it returns can
   contain a mail address, so it must not go to the log. The tests have a mail server of their own, and never send real mail.
+- `AskForMailLink` must get the same answer, and as quickly, whether the address is known or not. That is why the links are made in a step of
+  its own (`Effect.MakeMailLinks`).
+- Mail addresses are in `mails.jsonl`, which is replaced each time, unlike the logs: an address that is removed must be gone.
 - When searching and replacing, use `git grep`, so that `target/` is left alone.
 - A JVM that is stopped with SIGTERM exits with 143. That is a normal stop.

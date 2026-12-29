@@ -85,7 +85,7 @@ object Config:
     case "mail.host" => Right(config.copy(mail = config.mail.copy(host = value)))
     case "mail.port" => port(name, value).map(p => config.copy(mail = config.mail.copy(port = p)))
     case "mail.address" =>
-      Either.cond(value.isEmpty || Mailer.isAddress(value), config.copy(mail = config.mail.copy(address = value)),
+      Either.cond(value.isEmpty || snallo.Validate.isMailAddress(value), config.copy(mail = config.mail.copy(address = value)),
         s"$name is not a mail address: $value")
     case "mail.passwordFile" =>
       if value.isEmpty then Right(config.copy(mail = config.mail.copy(passwordFile = None)))

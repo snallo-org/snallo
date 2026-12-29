@@ -26,9 +26,27 @@ case class ClientState(
   inviting: Option[Invitee] = None,      // waiting for the server to create an invitation
   groupInvites: Map[LeafId, GroupInvite] = Map.empty, // only in leaves where this Snallian can invite
   invitation: Option[Invitation] = None,
+  canMail: Boolean = false,              // the server can send mail
+  mail: Option[String] = None,           // the confirmed address of this Snallian
+  mailToConfirm: Option[String] = None,  // a code has been sent to it
+  mailProblem: Option[Reason] = None,
+  ownClients: Option[OwnClients] = None,
+  nbrOfKnownClients: Option[Int] = None, // it is saved, so that the user is told what happened while this client was closed
+  wayBack: Option[WayBack] = None,
   notice: Option[Notice] = None,
 ):
   def isOnline: Boolean = link == Link.Online
+
+  /** It has no key, or one that does not work. */
+  def isOutside: Boolean = access match
+    case Access.NoInvitation                 => true
+    case Access.Refused(Reason.WrongVersion) => false
+    case _: Access.Refused                   => true
+    case _                                   => false
+
+  def isAskingForWayBack: Boolean = wayBack.exists:
+    case _: WayBack.Asking => true
+    case _                 => false
 
   def canAskForInvitation: Boolean = isOnline && inviting.isEmpty
 
@@ -55,6 +73,19 @@ case class ClientState(
 
   /** In another leaf than the one that is shown. */
   def hasUnreadElsewhere: Boolean = leaves.exists(l => !leaf.exists(_.id == l.id) && nbrOfUnread(l.id) > 0)
+
+/** The clients of this Snallian, also this one.
+  * @param latest when the newest one was added
+  */
+case class OwnClients(nbrOfClients: Int, latest: Millis)
+
+/** Someone who has lost all clients asks for a link by mail. */
+enum WayBack:
+  case Asking(address: String, language: String)
+  /** The server never tells if it knows the address. */
+  case Asked(address: String)
+  /** The server cannot send mail. */
+  case Impossible
 
 /** May this client use snallo? */
 enum Access:
@@ -105,5 +136,7 @@ enum Notice:
   /** The link is not for someone who already uses snallo. */
   case LinkNotUsed
   case NotDone(reason: Reason)
+  /** This Snallian now uses snallo in one more place. */
+  case NewClient
   /** The connection was lost before the server answered, so it is not known if it was done. */
   case NoAnswer

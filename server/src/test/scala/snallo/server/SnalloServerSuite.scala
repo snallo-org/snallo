@@ -47,18 +47,25 @@ class SnalloServerSuite extends munit.FunSuite:
     def isSilent: Boolean = received.poll(300, TimeUnit.MILLISECONDS) == null
 
     def challenge(): Challenge = ask(ToServer.Hello(Protocol.Version)) match
-      case ToClient.Welcome(_, challenge) => challenge
+      case ToClient.Welcome(_, challenge, _) => challenge
       case other => fail(s"unexpected: $other")
     def accept(code: InviteCode, client: TestClient, name: String = "Alma"): ToClient.SignedIn =
       ask(ToServer.AcceptInvite(code, client.key, client.sign(challenge()), Some(Profile(UserId.from(name).get, name)))) match
-        case in: ToClient.SignedIn => in
+        case in: ToClient.SignedIn => { nextOwnClients(); in }
         case other => fail(s"unexpected: $other")
+    /** It always comes after SignedIn. */
+    private def nextOwnClients(): Unit = next() match
+      case _: ToClient.OwnClients => ()
+      case other => fail(s"unexpected: $other")
     /** The next message that has entries, since there can be others in between. */
     def nextEntries(): ToClient.Entries = next() match
       case entries: ToClient.Entries => entries
       case _                         => nextEntries()
     def write(snall: ToServer.Snall): ToClient.Entries = { send(snall); nextEntries() }
-    def signIn(id: ClientId, client: TestClient): ToClient = ask(ToServer.SignIn(id, client.sign(challenge())))
+    def signIn(id: ClientId, client: TestClient): ToClient =
+      val answer = ask(ToServer.SignIn(id, client.sign(challenge())))
+      if answer.isInstanceOf[ToClient.SignedIn] then nextOwnClients()
+      answer
 
   private val directories = FunFixture[Path](
     setup = _ => Files.createTempDirectory("snallo-test"),
@@ -403,7 +410,7 @@ class SnalloServerSuite extends munit.FunSuite:
     @volatile var isBroken = false
     @volatile var problems = Vector.empty[Throwable]
     val env = new Env:
-      export RealEnv.{now, newId, hash, isSigned}
+      export RealEnv.{now, newId, newDigits, hash, isSigned}
       def newSecret() = if isBroken then throw IllegalStateException("a bug") else RealEnv.newSecret()
     withServer(dir, env = env, onUnexpected = e => problems :+= e): port =>
       val (alma, eve) = (Client(port), Client(port))

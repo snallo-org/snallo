@@ -19,7 +19,7 @@ object Main:
     render(place, div(
       height := "100%",
       child <-- Settings.language.map(View(state.signal, _, client.receive).element),
-      child.maybe <-- Settings.dialog,
+      child.maybe <-- Settings.dialog(state.signal, client.receive),
       state.signal.map(shownPath).distinct --> (_.foreach(showInAddress)),
       state.signal.map(_.nbrOfUnread).distinct --> (n => dom.document.title = if n > 0 then s"($n) snallo" else "snallo"),
       Settings.language --> (l => dom.document.documentElement.setAttribute("lang", l.code)),

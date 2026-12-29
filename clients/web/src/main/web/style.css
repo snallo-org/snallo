@@ -196,3 +196,8 @@ input, textarea, select {
   .middle.with-members .members { display: flex; }
   .middle.with-members .chat { display: none; }
 }
+
+.mail, .mail div, .mail form, .way-back, .way-back form { display: grid; gap: .5rem; }
+.mail .row { display: flex; }
+.way-back { width: 100%; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.problem { color: var(--problem); }

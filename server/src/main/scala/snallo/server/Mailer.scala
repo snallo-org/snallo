@@ -1,5 +1,6 @@
 package snallo.server
 
+import snallo.Validate
 import java.io.{BufferedReader, IOException, InputStreamReader}
 import java.net.InetSocketAddress
 import java.nio.charset.{CharacterCodingException, StandardCharsets}
@@ -24,7 +25,7 @@ class Mailer(
     * Left says what went wrong. It can contain the address, so do not write it to the log.
     */
   def send(to: String, subject: String, text: String): Either[String, Unit] =
-    if !Mailer.isAddress(to) then Left(s"This is not a mail address: $to")
+    if !Validate.isMailAddress(to) then Left(s"This is not a mail address: $to")
     else
       try
         val socket = connect()
@@ -99,10 +100,6 @@ object Mailer:
       file     <- settings.passwordFile.filter(_ => settings.isOn).toRight("No mail server is set: see mail.host in snallo.conf.example")
       password <- readPassword(file)
     yield Mailer(settings, password)
-
-  /** Stricter than the standard. Nothing that has a meaning in SMTP or in the head of a mail gets through. */
-  def isAddress(text: String): Boolean =
-    text.length <= 254 && text.matches("[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+")
 
   private def readPassword(file: Path): Either[String, String] =
     try

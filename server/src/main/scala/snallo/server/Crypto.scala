@@ -22,6 +22,8 @@ object Crypto:
     random.nextBytes(bytes)
     Base64.getUrlEncoder.withoutPadding.encodeToString(bytes)
 
+  def randomDigits(nbrOfDigits: Int): String = Vector.fill(nbrOfDigits)(random.nextInt(10)).mkString
+
   /** Good enough for long random codes, but not for passwords that people have chosen. */
   def hash(code: InviteCode): String =
     val digest = MessageDigest.getInstance("SHA-256").digest(code.value.getBytes(UTF_8))

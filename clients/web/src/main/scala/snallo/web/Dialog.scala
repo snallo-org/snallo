@@ -1,6 +1,7 @@
 package snallo.web
 
 import com.raquo.laminar.api.L.*
+import org.scalajs.dom
 
 /** A box in front of the page. */
 object Dialog:
@@ -16,5 +17,9 @@ object Dialog:
         content,
         onMountCallback(_.thisNode.ref.focus()),
       ),
-      onKeyDown.filter(_.key == "Escape") --> (_ => close()),
+      // From the whole page, since the focus is lost when what had it is removed. Only the box in front is closed.
+      inContext: box =>
+        documentEvents(_.onKeyDown).filter(e => e.key == "Escape" && isInFront(box.ref)) --> (_ => close()),
     )
+
+  private def isInFront(box: dom.Element): Boolean = dom.document.querySelectorAll(".notice").lastOption.contains(box)

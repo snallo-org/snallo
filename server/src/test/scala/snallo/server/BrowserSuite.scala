@@ -24,6 +24,12 @@ abstract class BrowserSuite extends munit.FunSuite:
       tab.waitForText("Connected")
       tab
 
+    /** The box that tells that there is one more client. */
+    def closeNewClient(tab: browser.Tab): Unit =
+      tab.waitForText("You now use snallo in one more client.")
+      tab.press("Escape", 27)
+      tab.waitFor("!document.querySelector('.box')")
+
     /** The path at the top. */
     def waitForPlace(tab: browser.Tab, path: String): Unit =
       tab.waitFor(s"['.branch', '.name'].map(c => document.querySelector('.place ' + c)?.textContent).join('') == '$path'")

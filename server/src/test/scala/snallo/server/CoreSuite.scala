@@ -15,12 +15,15 @@ class CoreSuite extends munit.FunSuite:
       def now() = Millis(next())
       def newId() = s"id${next()}"
       def newSecret() = s"secret${next()}"
-    )
+      def newDigits(nbrOfDigits: Int) = next().toString.takeRight(nbrOfDigits).reverse.padTo(nbrOfDigits, '0').reverse
+    , canMail = true)
     var state = State()
+    var mails = Vector.empty[Mail]
     var saved = Vector.empty[Effect]
 
     private def keep(effects: Vector[Effect]): Vector[Effect] =
       saved ++= effects.filter { case _: (SaveChange | SaveEntry | SaveBookmark) => true; case _ => false }
+      mails ++= effects.collect { case SendMail(mail) => mail }
       effects
 
     val help: LeafId =
@@ -51,13 +54,13 @@ class CoreSuite extends munit.FunSuite:
       send(from, message).collect { case Send(`from`, m) => m }
 
     def challenge(from: ConnectionId): Challenge = answers(from, ToServer.Hello(Protocol.Version)) match
-      case Vector(ToClient.Welcome(_, challenge)) => challenge
+      case Vector(ToClient.Welcome(_, challenge, _)) => challenge
       case other => fail(s"unexpected: $other")
 
     def accept(code: InviteCode, client: TestClient, name: String = "Alma"): (ConnectionId, ToClient.SignedIn) =
       val c = connect()
       answers(c, ToServer.AcceptInvite(code, client.key, client.sign(challenge(c)), Some(profile(name)))) match
-        case Vector(signedIn: ToClient.SignedIn) => (c, signedIn)
+        case (signedIn: ToClient.SignedIn) +: _ => (c, signedIn)
         case other => fail(s"unexpected: $other")
 
     def newSnallian(name: String, invitedBy: Option[SnallianId] = None, leaf: Option[LeafId] = None): (ConnectionId, ToClient.SignedIn) =
@@ -75,6 +78,22 @@ class CoreSuite extends munit.FunSuite:
     def giveTopBranch(branch: Path, owner: SnallianId): Unit =
       val (s, effects) = core.giveTopBranch(state, branch, owner)
       state = s; keep(effects)
+
+    /** What a stranger does who has lost all clients. Returns the links in the mail, if there was one. */
+    def askForMailLink(address: String): Seq[(UserId, InviteCode)] =
+      val c = connect()
+      challenge(c)
+      val effects = send(c, ToServer.AskForMailLink(address, "sv"))
+      assertEquals(effects, Vector(Send(c, ToClient.MailLinkAsked(address)), MakeMailLinks(address, "sv"))) // the same for all addresses
+      val (s, later) = core.mailLinks(state, address, "sv")
+      state = s; keep(later)
+      later.collect { case SendMail(Mail.Links(_, _, links)) => links }.flatten
+
+    def setMail(by: ConnectionId, address: String): Unit =
+      assertEquals(answers(by, ToServer.SetMail(address, "sv")), Vector(ToClient.MailCodeSent(address.toLowerCase)))
+      assertEquals(answers(by, ToServer.ConfirmMail(lastCode)), Vector(ToClient.MailChanged(Some(address.toLowerCase))))
+
+    def lastCode: String = mails.collect { case Mail.Code(_, _, _, code) => code }.last
 
     /** The registry that a restarted server would have. */
     def restored: Registry = saved.collect { case SaveChange(c) => c }.foldLeft(Registry())(_.updated(_))
@@ -283,6 +302,86 @@ class CoreSuite extends munit.FunSuite:
     assertEquals(f.state.registry.branchesOf(f.state.registry.snallians(almaIn.snallian)).map(_.text), Seq("/snallian/alma", "/friends"))
     assertEquals(f.restored, f.state.registry)
 
+  test("mailAddress: a Snallian confirms an address with the code in the mail, and only the own clients are told"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val (tablet, _) = f.accept(f.invite(InviteFor.NewClient(almaIn.snallian)), TestClient())
+    assertEquals(f.answers(alma, ToServer.SetMail("Alma@Example.org", "sv")), Vector(ToClient.MailCodeSent("alma@example.org")))
+    assertEquals(f.mails.last, Mail.Code("alma@example.org", "sv", UserId("alma"), f.lastCode))
+    assertEquals(f.state.mails, Map.empty)
+    val wrong = if f.lastCode == "000000" then "000001" else "000000"
+    isFailed(f.answers(alma, ToServer.ConfirmMail(wrong)), BadMailCode)
+    isFailed(f.answers(bo, ToServer.ConfirmMail(f.lastCode)), BadMailCode)
+    val told = f.send(alma, ToServer.ConfirmMail(f.lastCode))
+    assert(told.head.isInstanceOf[SaveMails])
+    assertEquals(told.collect { case Send(to, ToClient.MailChanged(a)) => to -> a }.toMap, Map(alma -> Some("alma@example.org"), tablet -> Some("alma@example.org")))
+    assertEquals(told.size, 3)
+    isFailed(f.answers(alma, ToServer.ConfirmMail(f.lastCode)), BadMailCode) // it works once
+    assert(f.send(tablet, ToServer.RemoveMail("alma@example.org")).contains(SaveMails(Seq.empty)))
+    assertEquals(f.state.mails, Map.empty)
+
+  test("mailAddress: a code cannot be guessed, and is soon too old"):
+    val f = Fixture()
+    val (alma, _) = f.newSnallian("Alma")
+    f.answers(alma, ToServer.SetMail("alma@example.org", "en"))
+    val wrong = if f.lastCode == "000000" then "000001" else "000000"
+    for _ <- 1 to 5 do isFailed(f.answers(alma, ToServer.ConfirmMail(wrong)), BadMailCode)
+    isFailed(f.answers(alma, ToServer.ConfirmMail(f.lastCode)), BadMailCode)
+    f.answers(alma, ToServer.SetMail("alma@example.org", "en"))
+    f.wait(days = 31.0 / 60 / 24)
+    isFailed(f.answers(alma, ToServer.ConfirmMail(f.lastCode)), BadMailCode)
+    for bad <- Seq("", "alma", "a@b.se\nBcc: c@d.se") do isFailed(f.answers(alma, ToServer.SetMail(bad, "en")), BadMessage)
+
+  test("mailLimits: snallo cannot be used to fill the inbox of someone else"):
+    val f = Fixture()
+    val ((alma, _), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    for _ <- 1 to 5 do assertEquals(f.answers(alma, ToServer.SetMail("eve@example.org", "en")).size, 1)
+    isFailed(f.answers(alma, ToServer.SetMail("other@example.org", "en")), TooManyMails) // too many from her
+    isFailed(f.answers(bo, ToServer.SetMail("eve@example.org", "en")), TooManyMails)     // too many to her
+    assertEquals(f.mails.size, 5)
+    f.wait(days = 1)
+    f.setMail(alma, "alma@example.org")
+    assertEquals((1 to 7).map(_ => f.askForMailLink("alma@example.org").size), Seq(1, 1, 1, 1, 1, 0, 0))
+
+  test("wayBack: a Snallian who has lost all clients gets a link by mail, and the other clients are told"):
+    val f = Fixture()
+    val (alma, almaIn) = f.newSnallian("Alma")
+    assertEquals(f.askForMailLink("alma@example.org"), Seq.empty) // not known yet
+    assertEquals(f.state.quota, MailQuota())                      // and does not fill the memory
+    f.setMail(alma, "alma@example.org")
+    val Seq((userId, code)) = f.askForMailLink("ALMA@example.org"): @unchecked
+    assertEquals(userId, UserId("alma"))
+    val (phone, c) = (TestClient(), f.connect())
+    f.challenge(c)
+    assertEquals(f.answers(c, ToServer.LookAtInvite(code)), Vector(ToClient.InviteFound(code, InviteInfo.ForClient("Alma"))))
+    val effects = f.send(c, ToServer.AcceptInvite(code, phone.key, phone.sign(f.challenge(c)), None))
+    assertEquals(effects.collectFirst { case Send(`c`, in: ToClient.SignedIn) => in.snallian }, Some(almaIn.snallian))
+    for client <- Seq(alma, c) do
+      assertEquals(effects.collect { case Send(`client`, ToClient.OwnClients(nbr, _)) => nbr }, Vector(2))
+    assertEquals(effects.collect { case Send(`c`, ToClient.MailChanged(a)) => a }, Vector(Some("alma@example.org")))
+    val stranger = f.connect()
+    f.challenge(stranger)
+    isFailed(f.answers(stranger, ToServer.LookAtInvite(code)), BadInvite) // it works once
+    assertEquals(f.restored, f.state.registry)
+
+  test("wayBack: a link in a mail is soon too old, and does not work when the address has been removed or replaced"):
+    val f = Fixture()
+    val ((alma, _), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    for c <- Seq(alma, bo) do f.setMail(c, "family@example.org") // two can share an address
+    val stranger = f.connect()
+    f.challenge(stranger)
+    def works(code: InviteCode) = f.answers(stranger, ToServer.LookAtInvite(code)).head.isInstanceOf[ToClient.InviteFound]
+    val links = f.askForMailLink("family@example.org").toMap
+    assertEquals(links.map((userId, code) => userId.value -> works(code)), Map("alma" -> true, "bo" -> true))
+    f.send(alma, ToServer.RemoveMail("family@example.org"))
+    assertEquals(links.map((userId, code) => userId.value -> works(code)), Map("alma" -> false, "bo" -> true))
+    f.setMail(bo, "bo@example.org")
+    assert(!works(links(UserId("bo"))))
+    val Seq((_, last)) = f.askForMailLink("bo@example.org"): @unchecked
+    assert(works(last))
+    f.wait(days = 61.0 / 60 / 24)
+    assert(!works(last))
+
   test("strangerIsRefused: someone with an invitation may take some time, but not others"):
     val f = Fixture()
     val code = f.invite(InviteFor.Person("Alma", None, None))
@@ -360,7 +459,7 @@ class CoreSuite extends munit.FunSuite:
     val c = f.connect()
     isFailed(f.answers(c, ToServer.SignIn(in.client, TestClient().sign(f.challenge(c)))), BadSignature)
     isFailed(f.answers(c, ToServer.SignIn(ClientId("none"), almasPhone.sign(f.challenge(c)))), UnknownClient)
-    assertEquals(f.answers(c, ToServer.SignIn(in.client, almasPhone.sign(f.challenge(c)))), Vector(in))
+    assertEquals(f.answers(c, ToServer.SignIn(in.client, almasPhone.sign(f.challenge(c)))).head, in)
 
   test("copiedLoginIsUseless: a challenge works once, and only in its own connection"):
     val f = Fixture()
@@ -373,7 +472,7 @@ class CoreSuite extends munit.FunSuite:
     f.challenge(other)
     isFailed(f.answers(other, ToServer.SignIn(in.client, signature)), BadSignature)
     isFailed(f.answers(other, ToServer.SignIn(in.client, signature)), BadMessage)
-    assertEquals(f.answers(c, ToServer.SignIn(in.client, signature)), Vector(in))
+    assertEquals(f.answers(c, ToServer.SignIn(in.client, signature)).head, in)
 
   test("clientKey: keys that are malformed or on another curve are refused"):
     val f = Fixture()

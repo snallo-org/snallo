@@ -42,7 +42,14 @@ object BrowserStore extends ClientStore:
       transaction.oncomplete = _ => { db.close(); isDone.success(()) }
       transaction.onabort = _ => { db.close(); isDone.failure(Exception("IndexedDB aborted")) }
       transaction.objectStore(StoreName).put(record, OnlyOne)
+      if saved.access.client.isEmpty then askToKeep()
       isDone.future
+
+  /** Otherwise the web browser may remove the key when it needs room. It decides by itself, or asks the user. */
+  private def askToKeep(): Unit =
+    val storage = dom.window.navigator.asInstanceOf[js.Dynamic].storage
+    if !js.isUndefined(storage) && !js.isUndefined(storage.persist) then
+      storage.persist().applyDynamic("catch")((_: js.Any) => ())
 
   private val UnsentStart = "snallo.unsent."
 
@@ -66,6 +73,10 @@ object BrowserStore extends ClientStore:
     store(UnsentStart + outgoing.sendId.value, s"$at ${Json.encode(snall)}")
 
   def removeUnsent(sendId: SendId): Unit = dom.window.localStorage.removeItem(UnsentStart + sendId.value)
+
+  private val NbrOfClientsKey = "snallo.clients"
+  def loadNbrOfClients(): Option[Int] = Option(dom.window.localStorage.getItem(NbrOfClientsKey)).flatMap(_.toIntOption)
+  def saveNbrOfClients(nbrOfClients: Int): Unit = store(NbrOfClientsKey, nbrOfClients.toString)
 
   private def draftKey(leaf: LeafId) = s"snallo.draft.${leaf.value}"
   def loadDraft(leaf: LeafId): String = Option(dom.window.localStorage.getItem(draftKey(leaf))).getOrElse("")

@@ -47,13 +47,15 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
         ),
         p(cls := "muted", texts.joinWhere),
       )
-    case Access.NoInvitation  => front(texts.needInvitation, p(texts.needInvitationHow))
+    case Access.NoInvitation  => front(texts.needInvitation, p(texts.needInvitationHow), wayBack)
     case Access.CannotSaveKey => front(texts.cannotSave, p(texts.cannotSaveHow), reloadButton)
     case Access.Refused(reason) =>
       val (title, how) = texts.refused(reason)
-      front(title, p(how), reloadButton)
+      front(title, p(how), reloadButton, Option.when(reason != Reason.WrongVersion)(wayBack))
     case Access.Joining(_) => front(texts.joining, status)
     case _                 => front(texts.starting, status)
+
+  private def wayBack = MailForms(state, language, tell).wayBack
 
   private def front(title: String, content: Modifier[HtmlElement]*): HtmlElement =
     mainTag(cls := "front", Settings.openButton(texts), img(src := "/icon.svg", alt := ""), h1(title), content)

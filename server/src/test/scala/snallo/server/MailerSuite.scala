@@ -1,5 +1,6 @@
 package snallo.server
 
+import snallo.{InviteCode, UserId}
 import java.io.{BufferedReader, InputStreamReader}
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
@@ -97,9 +98,9 @@ class MailerSuite extends munit.FunSuite:
 
   test("an address cannot be used to give the mail server orders"):
     for bad <- Seq("", "alma", "alma@localhost", "a@b.se>\r\nRCPT TO:<c@d.se", "a@b.se\nBcc: c@d.se", "a b@c.se", "a@b.se,c@d.se", "<a@b.se>", "å@b.se") do
-      assert(!Mailer.isAddress(bad), bad)
+      assert(!snallo.Validate.isMailAddress(bad), bad)
       assert(Mailer(MailSettings("localhost", 1, "snallo@example.org"), "x").send(bad, "", "").left.exists(_.startsWith("This is not")), bad)
-    for good <- Seq("alma@example.org", "alma.b+snallo@mail.example.co.uk", "a_b-c@x-y.se") do assert(Mailer.isAddress(good), good)
+    for good <- Seq("alma@example.org", "alma.b+snallo@mail.example.co.uk", "a_b-c@x-y.se") do assert(snallo.Validate.isMailAddress(good), good)
 
   test("the password is not sent to a mail server that cannot show who it is"):
     val notTrusted = SSLSocketFactory.getDefault.asInstanceOf[SSLSocketFactory]
@@ -121,3 +122,21 @@ class MailerSuite extends munit.FunSuite:
     Files.writeString(file, "\n")
     assert(open.left.exists(_.contains("one line with the password")))
     assert(Mailer.open(MailSettings()).left.exists(_.startsWith("No mail server is set")))
+
+  test("what snallo writes has the code or the links, in the language of the reader"):
+    val links = Seq(UserId("alma") -> InviteCode("k1"), UserId("bo") -> InviteCode("k2"))
+    for (language, word) <- Seq("sv" -> "Hej!", "en" -> "Hi!", "de" -> "Hi!") do
+      val (_, code) = Mail.Code("alma@example.org", language, UserId("alma"), "123456").write(_.value)
+      assert(code.startsWith(word) && code.contains("\n123456\n") && code.contains("alma"), code)
+      val (_, back) = Mail.Links("alma@example.org", language, links).write(code => s"https://example.org/#invite=${code.value}")
+      assert(back.startsWith(word) && back.contains("alma: https://example.org/#invite=k1\nbo: https://example.org/#invite=k2\n"), back)
+
+  test("a mail that cannot be sent does not stop the next one, and its address is not in the log"):
+    val problems = java.util.concurrent.LinkedBlockingQueue[String]()
+    val queue = MailQueue(Mailer(MailSettings("localhost", 1, "snallo@example.org", Some(dir)), "secret", context.getSocketFactory, 1000),
+      Config(), onProblem = problems.put(_))
+    queue.start()
+    for address <- Seq("not an address", "alma@example.org") do queue.put(Mail.Code(address, "en", UserId("alma"), "123456"))
+    val told = Seq.fill(2)(problems.poll(10, java.util.concurrent.TimeUnit.SECONDS))
+    assertEquals(told.head, "This is not a mail address: (address)")
+    assert(told(1).startsWith("No contact with the mail server") && !told(1).contains("alma"), told(1))

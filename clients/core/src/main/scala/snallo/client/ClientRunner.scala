@@ -20,6 +20,9 @@ trait ClientStore:
   def loadUnsent(): Vector[Outgoing]
   def addUnsent(outgoing: Outgoing): Unit
   def removeUnsent(sendId: SendId): Unit
+  /** How many clients the Snallian had the last time. */
+  def loadNbrOfClients(): Option[Int]
+  def saveNbrOfClients(nbrOfClients: Int): Unit
 
 /** Performs what the core asks for: network, key and clock. JavaScript has a single thread, so nothing has to be protected.
   *
@@ -44,7 +47,7 @@ class ClientRunner(address: String, store: ClientStore, onChange: ClientState =>
         saved = found
         val unsent = store.loadUnsent()
         state = state.copy(outbox = unsent)
-        receive(Input.Started(found.map(_.access), code, place, unsent))
+        receive(Input.Started(found.map(_.access), code, place, unsent, store.loadNbrOfClients()))
         js.timers.setInterval(1000)(receive(Input.Tick))
       case Failure(e) => // for example a private window in some web browsers
         report("The key could not be read", e)
@@ -56,6 +59,7 @@ class ClientRunner(address: String, store: ClientStore, onChange: ClientState =>
     val (before, after) = (state.outbox.map(_.sendId).toSet, next.outbox.map(_.sendId).toSet)
     next.outbox.filterNot(o => before(o.sendId)).foreach(store.addUnsent)
     (before -- after).foreach(store.removeUnsent)
+    if next.nbrOfKnownClients != state.nbrOfKnownClients then next.nbrOfKnownClients.foreach(store.saveNbrOfClients)
     state = next
     if isChanged then onChange(state)
     effects.foreach(perform)

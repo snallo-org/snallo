@@ -70,12 +70,18 @@ object Main:
 
   /** Returns when the process is asked to stop. */
   private def run(config: Config, store: StateStore): Either[String, Unit] =
-    for state <- Admin(store, RealEnv).loadWithHelp() yield
+    for
+      mailer <- if config.mail.isOn then Mailer.open(config.mail).map(Some(_)) else Right(None)
+      state  <- Admin(store, RealEnv).loadWithHelp()
+    yield
+      val mails = mailer.map(MailQueue(_, config, onProblem = problem => System.err.println(s"A mail was not sent: $problem")))
+      mails.foreach(_.start())
       val server = SnalloServer(config, state, store, RealEnv, SnalloServer.Limits(),
         onUnexpected = e => System.err.println(s"Unexpected error, one client was disconnected: ${Problem.describe(e)}"),
         onFatal = e =>
           System.err.println(s"The server has to stop: ${Problem.describe(e)}")
           Runtime.getRuntime.halt(1), // no shutdown hooks: they would wait for the thread that has failed
+        sendMail = mails.map(m => m.put(_)),
       )
       server.start()
       Runtime.getRuntime.addShutdownHook(Thread(() => server.stop()))

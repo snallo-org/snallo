@@ -13,6 +13,8 @@ class TestServer:
   val config = Config(url = s"http://localhost:$port", port = port, dataDir = dir)
 
   private var running = Option.empty[(SnalloServer, EventStore)]
+  /** What would have been sent. */
+  @volatile var mails = Vector.empty[Mail]
   @volatile private var problem = Option.empty[Throwable]
 
   def start(): Unit =
@@ -20,7 +22,7 @@ class TestServer:
     val store = StateStore(eventStore)
     val state = Admin(store, RealEnv).loadWithHelp().orFail
     val server = SnalloServer(config, state, store, RealEnv, SnalloServer.Limits(),
-      onUnexpected = e => problem = Some(e), onFatal = e => problem = Some(e))
+      onUnexpected = e => problem = Some(e), onFatal = e => problem = Some(e), sendMail = Some(mail => mails :+= mail))
     server.start()
     running = Some((server, eventStore))
 

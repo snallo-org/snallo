@@ -6,6 +6,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path}
+import java.nio.file.StandardCopyOption.{ATOMIC_MOVE, REPLACE_EXISTING}
 import java.nio.file.StandardOpenOption.{CREATE, READ, WRITE}
 import java.nio.file.attribute.PosixFilePermissions
 import scala.collection.mutable
@@ -30,6 +31,19 @@ class EventStore private (dir: Path, lockFile: FileChannel) extends AutoCloseabl
     file.position(file.size)
     while bytes.hasRemaining do file.write(bytes)
     file.force(false)
+
+  /** The log then has only these values, and nothing is left of what was there before. A crash leaves either the old or the new. */
+  def replaceAll[A: Writer](log: String, values: Seq[A]): Unit =
+    val temporary = dir.resolve(s"$log.new")
+    Files.deleteIfExists(temporary)
+    val file = EventStore.openPrivateFile(temporary)
+    try
+      val bytes = ByteBuffer.wrap(values.map(Json.encode(_) + "\n").mkString.getBytes(UTF_8))
+      while bytes.hasRemaining do file.write(bytes)
+      file.force(true)
+    finally file.close()
+    files.remove(log).foreach(_.close())
+    Files.move(temporary, pathOf(log), ATOMIC_MOVE, REPLACE_EXISTING)
 
   def close(): Unit =
     files.values.foreach(_.close())

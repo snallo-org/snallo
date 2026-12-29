@@ -117,6 +117,24 @@ trait Texts:
   def chooseLanguage: String
   def sameAsBrowser(language: String): String
 
+  def mail: String
+  def mailHow: String
+  def mailAddress: String
+  def mailKnown: String
+  def removeMail: String
+  def sendCode: String
+  def codeSent(address: String): String
+  def mailCode: String
+  def confirm: String
+  def cancel: String
+  def mailProblem(reason: Reason): String
+  def ownClients(nbrOfClients: Int, latest: String): String
+  def wayBack: String
+  def wayBackHow: String
+  def sendLink: String
+  def wayBackAsked(address: String): String
+  def wayBackImpossible: String
+
 object EnglishTexts extends Texts:
   val opening = "Opening your invitation…"
   val welcome = "Welcome to snallo"
@@ -209,6 +227,7 @@ object EnglishTexts extends Texts:
     case Notice.NotDone(Reason.NotAllowed) => "You are not allowed to do that."
     case Notice.NotDone(Reason.PathTaken)  => "There is already something with that name."
     case Notice.NotDone(Reason.BadInvite)  => "This link cannot be used. It has already been used, it has been closed, it is too old, or it is not complete."
+    case Notice.NewClient                  => "You now use snallo in one more client. If you did not add it, tell the one who runs snallo right away: someone else may have got in as you."
     case Notice.NoAnswer                   => "The connection was lost before it was done. Try again when you are connected."
     case Notice.NotDone(_)                 => "That did not work."
 
@@ -233,6 +252,26 @@ object EnglishTexts extends Texts:
   val settings       = "Settings"
   val chooseLanguage = "Language"
   def sameAsBrowser(language: String) = s"Same as the web browser ($language)"
+
+  val mail        = "Mail"
+  val mailHow     = "With a mail address you can get back in if you lose all your clients, for example if you lose your phone. It is not required. Other Snallians cannot see it, but whoever runs the server can. Whoever can read your mail can also get in as you."
+  val mailAddress = "Mail address"
+  val mailKnown   = "If you lose all your clients, you can get a link here by mail."
+  val removeMail  = "Remove the address"
+  val sendCode    = "Send a code"
+  def codeSent(address: String) = s"We have sent a code to $address. Write it here within ${Protocol.MailCodeMinutes} minutes. Look among the spam if it does not arrive."
+  val mailCode    = "Code"
+  val confirm     = "Confirm"
+  val cancel      = "Cancel"
+  def mailProblem(reason: Reason) = reason match
+    case Reason.TooManyMails => "Too many mails have been sent. Try again tomorrow."
+    case _                   => "The code is wrong or too old. After some attempts you need a new one."
+  def ownClients(nbrOfClients: Int, latest: String) = s"You use snallo in $nbrOfClients clients. The latest was added on $latest."
+  val wayBack     = "Have you used snallo before?"
+  val wayBackHow  = "If you have told snallo your mail address, you can get a link that lets you in again."
+  val sendLink    = "Send a link"
+  def wayBackAsked(address: String) = s"If a Snallian has the address $address, a link is on its way there. It works once, within ${Protocol.MailLinkMinutes} minutes. Look among the spam if it does not arrive. Otherwise, ask the one who runs snallo."
+  val wayBackImpossible = "snallo cannot send mail right now. Ask the one who runs snallo for a link."
 
 object SwedishTexts extends Texts:
   val opening = "Öppnar din inbjudan…"
@@ -326,6 +365,7 @@ object SwedishTexts extends Texts:
     case Notice.NotDone(Reason.NotAllowed) => "Det får du inte göra."
     case Notice.NotDone(Reason.PathTaken)  => "Det finns redan något med det namnet."
     case Notice.NotDone(Reason.BadInvite)  => "Länken går inte att använda. Den är redan använd, stängd, för gammal eller inte fullständig."
+    case Notice.NewClient                  => "Nu använder du snallo i en klient till. Om det inte var du som lade till den, säg till den som sköter snallo direkt: någon annan kan ha kommit in som du."
     case Notice.NoAnswer                   => "Anslutningen bröts innan det var klart. Försök igen när du är ansluten."
     case Notice.NotDone(_)                 => "Det gick inte."
 
@@ -350,3 +390,23 @@ object SwedishTexts extends Texts:
   val settings       = "Inställningar"
   val chooseLanguage = "Språk"
   def sameAsBrowser(language: String) = s"Samma som webbläsaren ($language)"
+
+  val mail        = "Mejl"
+  val mailHow     = "Med en mejladress kan du ta dig in igen om du blir av med alla dina klienter, till exempel om du tappar telefonen. Det är frivilligt. Andra snallianer kan inte se den, men den som sköter servern kan det. Den som kan läsa din mejl kan också komma in som du."
+  val mailAddress = "Mejladress"
+  val mailKnown   = "Om du blir av med alla dina klienter kan du få en länk hit med mejl."
+  val removeMail  = "Ta bort adressen"
+  val sendCode    = "Skicka en kod"
+  def codeSent(address: String) = s"Vi har skickat en kod till $address. Skriv den här inom ${Protocol.MailCodeMinutes} minuter. Titta i skräpposten om den inte kommer."
+  val mailCode    = "Kod"
+  val confirm     = "Bekräfta"
+  val cancel      = "Avbryt"
+  def mailProblem(reason: Reason) = reason match
+    case Reason.TooManyMails => "För många mejl har skickats. Försök igen i morgon."
+    case _                   => "Koden är fel eller för gammal. Efter några försök behöver du en ny."
+  def ownClients(nbrOfClients: Int, latest: String) = s"Du använder snallo i $nbrOfClients klienter. Den senaste lades till $latest."
+  val wayBack     = "Har du använt snallo förut?"
+  val wayBackHow  = "Om du har berättat din mejladress för snallo kan du få en länk som släpper in dig igen."
+  val sendLink    = "Skicka en länk"
+  def wayBackAsked(address: String) = s"Om en snallian har adressen $address är en länk på väg dit. Den fungerar en gång, inom ${Protocol.MailLinkMinutes} minuter. Titta i skräpposten om den inte kommer. Fråga annars den som sköter snallo."
+  val wayBackImpossible = "snallo kan inte skicka mejl just nu. Be den som sköter snallo om en länk."
