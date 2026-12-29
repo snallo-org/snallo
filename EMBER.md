@@ -29,6 +29,9 @@ someone has committed since; read `git log` too.
 - The first part of the Snallo Tree is built and tested in Chrome, but not deployed: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
   See "The Snallo Tree" and "New to snallo" in PROTOCOL.md. The founder is trying it on localhost.
+- An owner can make one link that many can use to join a channel (`InviteFor.Group`), see how many have joined, and close it. The command
+  `give-branch` gives a Snallian a top branch, such as `/friends`. Built and tested in Chrome on 2026-12-29, not deployed.
+- Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
 - **This version cannot read data from 17c1d65**: it has to start with an empty data directory and new invitations, which the
   founder has approved. A web browser that has used the old version can join again.
@@ -37,8 +40,8 @@ someone has committed since; read `git log` too.
 
 ## Next
 
-1. The founder wants to invite a group of friends on 2026-12-30. That needs a way to invite many at once, a top branch for the group
-   (`topBranch` in snallo-reqt), and a deploy, which the founder decides about. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
+1. The founder wants to invite a group of friends on 2026-12-30. What is needed
+   is built. The deploy remains, which the founder decides about. After it: `invite-admin`, `give-branch`, the channel, and its link. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
    roles that an owner gives names to (`namedRoles`). After that: accounts, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
