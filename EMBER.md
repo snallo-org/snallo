@@ -23,7 +23,10 @@ someone has committed since; read `git log` too.
 - There is a `Containerfile`, see README.md.
 - After that: English and Swedish, and a gear at the top right with settings, where the user chooses language. Built 2026-12-29. The founder has not looked at the Swedish texts yet.
 - The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
-  arrived in the inbox at two other providers. Nothing in snallo uses it yet. It is meant for confirming accounts, without passwords.
+  arrived in the inbox at two other providers.
+- A Snallian can give a mail address in the settings, which is not required, and get a link by mail after having lost all clients. See "Mail
+  address" in PROTOCOL.md. The other clients are told when one is added. Tested with a mail server of our own, **not deployed**, and not yet tried with
+  real mail from the web client. Without `mail.*` in the settings it is hidden.
 - The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
 - The first part of the Snallo Tree is built: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
@@ -39,10 +42,10 @@ someone has committed since; read `git log` too.
 ## Next
 
 1. The founder wants to invite a group of friends on 2026-12-30. What is needed
-   is deployed. The mail to them remains. Proposed, and waiting for the founder: a mail address that is not required, for getting back in when
-   all clients are lost. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
+   is deployed. The mail to them remains. The founder decides if the mail address is deployed before that: the password for the mail provider then has
+   to be put on the server, by the founder. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
-   roles that an owner gives names to (`namedRoles`). After that: accounts, confirmed with a code by mail and without passwords.
+   roles that an owner gives names to (`namedRoles`). After that: accounts for people without an invitation, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`.
 3. Collect what the first testers think, and decide with the founder what to change.
 4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
@@ -63,6 +66,8 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
+- The first tester did not understand that the button with the path at the top is for changing channel. Proposed: "Go to:" / "Gå till:" to the
+  left of it, if there is room on a phone.
 - Notifications when snallo is not open, and marking a snall as unread.
 - The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
 - A channel cannot be renamed, moved or deleted, and a member cannot leave or be removed.
