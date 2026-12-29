@@ -66,8 +66,8 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
-- The first tester did not understand that the button with the path at the top is for changing channel. Proposed: "Go to:" / "Gå till:" to the
-  left of it, if there is room on a phone.
+- An invitation link that is opened inside a chat app, such as Discord on an iPhone, may end up in the web browser of that app, which has a storage of
+  its own. The link is then used there. Proposed: a place to paste a link on the first page, so that one can start in the right web browser.
 - Notifications when snallo is not open, and marking a snall as unread.
 - The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
 - A channel cannot be renamed, moved or deleted, and a member cannot leave or be removed.
