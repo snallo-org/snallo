@@ -21,30 +21,29 @@ someone has committed since; read `git log` too.
 - Limits for strangers are in place: invitations work for 7 days, and there is a limit for connections and for failed
   attempts from each address. See PROTOCOL.md and `snallo.conf.example`.
 - There is a `Containerfile`, see README.md.
-- After that: English and Swedish, and a gear at the top right with settings, where the user chooses language. Built and tested
-  in Chrome on 2026-12-29, but not deployed. The founder has not looked at the Swedish texts yet.
+- After that: English and Swedish, and a gear at the top right with settings, where the user chooses language. Built 2026-12-29. The founder has not looked at the Swedish texts yet.
 - The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
   arrived in the inbox at two other providers. Nothing in snallo uses it yet. It is meant for confirming accounts, without passwords.
 - The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
-- The first part of the Snallo Tree is built and tested in Chrome, but not deployed: a new Snallian chooses a name and a userid and
+- The first part of the Snallo Tree is built: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
-  See "The Snallo Tree" and "New to snallo" in PROTOCOL.md. The founder is trying it on localhost.
+  See "The Snallo Tree" and "New to snallo" in PROTOCOL.md.
 - An owner can make one link that many can use to join a channel (`InviteFor.Group`), see it again, see how many have joined, and close it. The commands
-  `give-branch`, `move-branch`, `take-branch` and `list-branches` are for top branches, such as `/friends`. Built and tested in Chrome on 2026-12-29, not deployed.
+  `give-branch`, `move-branch`, `take-branch` and `list-branches` are for top branches, such as `/friends`. 
 - Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
-- **This version cannot read data from 17c1d65**: it has to start with an empty data directory and new invitations, which the
-  founder has approved. A web browser that has used the old version can join again.
-- Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers have tried it. How it is deployed is not in
-  this repo.
+- **Version 31aec7c runs at `app.snallo.org` since 2026-12-29**, with all of the above. It started with an empty data directory, since it cannot
+  read data from 17c1d65. From now on there is real data, so what is stored has to be readable by the next version.
+  How it is deployed is not in this repo.
 
 ## Next
 
 1. The founder wants to invite a group of friends on 2026-12-30. What is needed
-   is built. The deploy remains, which the founder decides about. After it: `invite-admin`, `give-branch`, the channel, and its link. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
+   is deployed. The mail to them remains. Proposed, and waiting for the founder: a mail address that is not required, for getting back in when
+   all clients are lost. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
    roles that an owner gives names to (`namedRoles`). After that: accounts, confirmed with a code by mail and without passwords.
-2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
+2. The founder looks at the Swedish texts in `i18n.scala`.
 3. Collect what the first testers think, and decide with the founder what to change.
 4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
    the web client), and is the key still there after some days?
