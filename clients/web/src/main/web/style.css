@@ -58,7 +58,7 @@ input, textarea, select {
 .front {
   max-width: 28rem;
   margin: 0 auto;
-  padding: 15vh 1.25rem 2rem;
+  padding: max(4rem, 7vh) 1.25rem 2rem;
   display: grid;
   gap: 1rem;
 }
@@ -199,7 +199,8 @@ input, textarea, select {
   .middle.with-members .chat { display: none; }
 }
 
-.mail, .mail div, .mail form, .way-back, .way-back form { display: grid; gap: .5rem; }
+.mail, .mail div, .mail form, .way-back, .way-back form, .paste-link, .paste-link form, .wrong-place { display: grid; gap: .5rem; }
 .mail .row { display: flex; }
-.way-back { width: 100%; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.way-back, .paste-link { width: 100%; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .problem { color: var(--problem); }
+.wrong-place { padding: .75rem; border: 1px solid var(--line); border-radius: .75rem; font-size: .9rem; }

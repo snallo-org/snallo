@@ -44,6 +44,8 @@ private object EnglishMail extends MailTexts:
     |
     |$links
     |
+    |If it opens somewhere else, do not use it there. Copy it, and paste it on the first page of snallo in the right web browser.
+    |
     |It works once, within ${Protocol.MailLinkMinutes} minutes. Do not pass it on: whoever opens it gets in as you.
     |
     |If it was not you, you do not have to do anything. Nobody gets in without the link.
@@ -65,6 +67,8 @@ private object SwedishMail extends MailTexts:
     |Någon, förhoppningsvis du, har bett om en väg tillbaka till snallo. Öppna länken i den webbläsare där du vill använda snallo:
     |
     |$links
+    |
+    |Om den öppnas någon annanstans, använd den inte där. Kopiera den, och klistra in den på snallos första sida i rätt webbläsare.
     |
     |Den fungerar en gång, inom ${Protocol.MailLinkMinutes} minuter. Skicka den inte vidare: den som öppnar den kommer in som du.
     |

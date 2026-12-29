@@ -8,8 +8,6 @@ import scala.scalajs.js
 
 /** Connects the client to the web browser. */
 object Main:
-  private val InviteStart = "#invite="
-
   def main(args: Array[String]): Unit =
     val state = Var(ClientState())
     val client = ClientRunner(webSocketAddress, BrowserStore, onChange = state.set(_), onForgetLink = forgetLink)
@@ -68,7 +66,7 @@ object Main:
     s"${if location.protocol == "https:" then "wss:" else "ws:"}//${location.host}/ws"
 
   private def inviteCode: Option[InviteCode] =
-    Some(dom.window.location.hash).filter(_.startsWith(InviteStart)).map(_.drop(InviteStart.length)).filter(_.nonEmpty).map(InviteCode(_))
+    InviteLink.codeIn(dom.window.location.hash)
 
   /** Also removes the code from the history of the web browser. */
   private def forgetLink(): Unit =

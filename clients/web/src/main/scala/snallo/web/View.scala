@@ -26,32 +26,32 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
 
   private def frontPage(access: Access): HtmlElement = access match
     case Access.Invited(_, None) => front(texts.opening, status)
-    case Access.Invited(_, Some(InviteInfo.ForPerson(by, path))) =>
+    case Access.Invited(code, Some(InviteInfo.ForPerson(by, path))) =>
       front(
         texts.welcome,
         p(texts.invitedBy(by, path)),
+        InviteLink.wrongPlace(code, texts),
         JoinForm(state, texts, tell).element,
         p(cls := "muted", texts.joinHow),
-        p(cls := "muted", texts.joinWhere),
         p(cls := "muted", texts.earlyVersion),
       )
-    case Access.Invited(_, Some(InviteInfo.ForClient(name))) =>
+    case Access.Invited(code, Some(InviteInfo.ForClient(name))) =>
       val isPressed = Var(false)
       front(
         texts.welcomeBack(name),
         p(texts.newClientHow),
+        InviteLink.wrongPlace(code, texts),
         button(
           cls := "main", tpe := "button", texts.useHere,
           disabled <-- isPressed,
           onClick --> { _ => isPressed.set(true); tell(Input.Join(None)) },
         ),
-        p(cls := "muted", texts.joinWhere),
       )
-    case Access.NoInvitation  => front(texts.needInvitation, p(texts.needInvitationHow), wayBack)
+    case Access.NoInvitation  => front(texts.needInvitation, p(texts.needInvitationHow), InviteLink.pasteForm(texts), wayBack)
     case Access.CannotSaveKey => front(texts.cannotSave, p(texts.cannotSaveHow), reloadButton)
     case Access.Refused(reason) =>
       val (title, how) = texts.refused(reason)
-      front(title, p(how), reloadButton, Option.when(reason != Reason.WrongVersion)(wayBack))
+      front(title, p(how), reloadButton, Option.when(reason != Reason.WrongVersion)(Seq(InviteLink.pasteForm(texts), wayBack)))
     case Access.Joining(_) => front(texts.joining, status)
     case _                 => front(texts.starting, status)
 
@@ -127,28 +127,20 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
     )
 
   private def showInvitation(invitation: Invitation): HtmlElement =
-    val link = s"${dom.window.location.origin}/#invite=${invitation.code.value}"
-    val isCopied = Var(false)
+    val link = InviteLink(invitation.code)
     val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
     val (title, how) = invitation.invitee match
       case Invitee.Person(name) => (texts.linkFor(name), texts.linkHow(name))
       case Invitee.Group(max)   => (texts.groupLink, texts.groupLinkHow(max))
       case Invitee.OwnClient    => (texts.clientLink, texts.clientLinkHow)
-    val linkBox = input(readOnly := true, value := link, aria.label := title, onFocus --> (_.target.asInstanceOf[dom.HTMLInputElement].select()))
+    val linkBox = InviteLink.box(link, title)
     Dialog(Val(title), () => tell(Input.CloseInvitation),
       h2(title),
       p(how),
       linkBox,
       div(
         cls := "row",
-        button(
-          cls := "main", tpe := "button",
-          child.text <-- isCopied.signal.map(if _ then texts.copied else texts.copy),
-          onClick --> { _ =>
-            import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
-            navigator.clipboard.writeText(link).asInstanceOf[js.Promise[Unit]].toFuture.foreach(_ => isCopied.set(true))
-          },
-        ),
+        InviteLink.copyButton(link, texts.copy, texts, onFail = () => linkBox.ref.focus()).amend(cls := "main"),
         Option.when(!js.isUndefined(navigator.share))(
           button(tpe := "button", texts.share, onClick --> { _ =>
             // The promise fails if the user changes their mind, which is fine.

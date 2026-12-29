@@ -113,6 +113,7 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
     def click(selector: String): Unit =
       val found = s"document.querySelector(${ujson.write(selector)})"
       waitFor(s"!!$found && !$found.disabled")
+      eval(s"$found.scrollIntoView({block: 'nearest'})") // as a person does, if it is outside the screen
       val place = eval(s"(() => { const r = $found.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()").arr
       for kind <- Seq("mousePressed", "mouseReleased") do
         command("Input.dispatchMouseEvent")("type" -> kind, "x" -> place(0), "y" -> place(1), "button" -> "left", "clickCount" -> 1)

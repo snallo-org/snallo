@@ -227,6 +227,47 @@ class WebClientSuite extends BrowserSuite:
     old.waitForText("You now use snallo in one more client.")
     old.savePicture("new-client")
 
+  browserTest("pasteLink: a link that opened inside another app is copied there, and used in the right web browser"): f =>
+    import f.*
+    val links = Seq("Alma", "Alma").map(server.adminLink)
+    server.start()
+    val app = browser.newClient(390, 844, isPhone = true, languages = "sv-SE").open(links(0))
+    app.waitForText("Öppnades länken inuti en annan app")
+    app.savePicture("link-in-app")
+    app.eval("navigator.clipboard.writeText = text => { window.copied = text; return Promise.resolve() }")
+    app.click(".wrong-place .copy")
+    app.waitForText("Kopierad")
+    val copied = app.eval("window.copied").str
+    assertEquals(copied, links(0))
+    app.reload()
+    app.waitForText("Öppnades länken inuti en annan app")
+    app.eval("navigator.clipboard.writeText = text => Promise.reject(new Error('not allowed'))")
+    app.click(".wrong-place .copy")
+    app.waitFor(s"document.querySelector('.wrong-place input')?.value == '$copied'") // to copy by hand
+
+    val phone = browser.newClient(390, 844, isPhone = true, languages = "sv-SE").open(server.config.url)
+    phone.waitForText("Har du en länk?")
+    phone.write(".paste-link input", "http://localhost/")
+    phone.waitForText("Det här ser inte ut som en länk till snallo.")
+    phone.savePicture("paste-not-a-link")
+    assert(phone.isTrue("document.querySelector('.paste-link button').disabled"))
+    phone.write(".paste-link input", s" Hej! $copied Välkommen")
+    phone.savePicture("paste-link")
+    phone.click(".paste-link button")
+    phone.write(".join input[name=name]", "Alma")
+    phone.click(".front button.main")
+    phone.waitForText("Ansluten")
+
+    app.reload() // now it has been used
+    app.waitForText("Länken går inte att använda")
+    app.savePicture("link-refused")
+    for link <- Seq(links(0), links(1)) do // also the same one again
+      app.write(".paste-link input", link)
+      app.eval("window.isBefore = true")
+      app.click(".paste-link button")
+      app.waitFor("!window.isBefore && !!document.querySelector('.front h1')")
+      app.waitForText(if link == links(0) then "Länken går inte att använda" else "Välkommen till snallo")
+
   browserTest("openByPath, othersCannotSee, askForHelp: the path is an address, and shows only what one may see"): f =>
     import f.*
     val links = Seq("Alma", "Bo").map(server.adminLink)

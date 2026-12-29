@@ -39,7 +39,8 @@ trait Texts:
   def userIdHow: String
   def join: String
   def joinHow: String
-  def joinWhere: String
+  def joinWhere(host: String): String
+  def copyLink: String
   def earlyVersion: String
   def welcomeBack(name: String): String
   def newClientHow: String
@@ -47,6 +48,11 @@ trait Texts:
 
   def needInvitation: String
   def needInvitationHow: String
+  def haveLink: String
+  def haveLinkHow: String
+  def pasteHere: String
+  def notALink: String
+  def useLink: String
   def starting: String
   def joining: String
   def cannotSave: String
@@ -150,7 +156,8 @@ object EnglishTexts extends Texts:
   val userIdHow = "All Snallians can see your name and your userid. A made-up name is fine. The userid cannot be changed later."
   val join         = "Join"
   val joinHow      = "snallo then remembers you in this web browser, without a password. You do not need the link again."
-  val joinWhere    = "Did the link open inside another app? Then open it in your usual web browser before you join."
+  def joinWhere(host: String) = s"Did the link open inside another app, such as a chat? Then copy it, and paste it at $host in your usual web browser instead."
+  val copyLink     = "Copy the link"
   val earlyVersion = "This is an early test version. What you write is not end-to-end encrypted: whoever runs the server can read it."
   def welcomeBack(name: String) = s"Welcome back, $name"
   val newClientHow = "You can now use snallo here too. The link works once, and then snallo remembers you in this web browser."
@@ -158,6 +165,11 @@ object EnglishTexts extends Texts:
 
   val needInvitation    = "You need an invitation"
   val needInvitationHow = "Ask someone who uses snallo to send you a link, and open it in this web browser."
+  val haveLink          = "Do you have a link?"
+  val haveLinkHow       = "If it opened in another app or web browser, copy it and paste it here."
+  val pasteHere         = "Paste the link"
+  val notALink          = "This does not look like a link to snallo. Copy all of it."
+  val useLink           = "Use the link"
   val starting          = "Starting…"
   val joining           = "Joining…"
   val cannotSave        = "snallo cannot be used here"
@@ -218,7 +230,7 @@ object EnglishTexts extends Texts:
   val showLink      = "Show the link"
   val closeLink     = "Close the link"
   val clientLink    = "Link for one more client"
-  val clientLinkHow = s"Open it in another web browser where you want to use snallo, for example on your phone. It works once, within ${Protocol.InviteDays} days. Do not give it to anyone else: whoever opens it gets in as you."
+  val clientLinkHow = s"Copy it, and paste it in the web browser where you want to use snallo, for example on your phone. If you tap it in a chat, it may open inside that app instead. It works once, within ${Protocol.InviteDays} days. Do not give it to anyone else: whoever opens it gets in as you."
   val copy   = "Copy"
   val copied = "Copied"
   val share  = "Share"
@@ -289,7 +301,8 @@ object SwedishTexts extends Texts:
   val userIdHow = "Alla snallianer kan se ditt namn och ditt userid. Det går bra med ett påhittat namn. Ditt userid går inte att byta senare."
   val join         = "Gå med"
   val joinHow      = "Sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord. Du behöver inte länken igen."
-  val joinWhere    = "Öppnades länken inuti en annan app? Öppna den då i din vanliga webbläsare innan du går med."
+  def joinWhere(host: String) = s"Öppnades länken inuti en annan app, till exempel en chatt? Kopiera den då, och klistra in den på $host i din vanliga webbläsare i stället."
+  val copyLink     = "Kopiera länken"
   val earlyVersion = "Det här är en tidig testversion. Det du skriver är inte totalsträckskrypterat: den som sköter servern kan läsa det."
   def welcomeBack(name: String) = s"Välkommen tillbaka, $name"
   val newClientHow = "Nu kan du använda snallo här också. Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren."
@@ -297,6 +310,11 @@ object SwedishTexts extends Texts:
 
   val needInvitation    = "Du behöver en inbjudan"
   val needInvitationHow = "Be någon som använder snallo att skicka en länk till dig, och öppna den i den här webbläsaren."
+  val haveLink          = "Har du en länk?"
+  val haveLinkHow       = "Om den öppnades i en annan app eller webbläsare kan du kopiera den och klistra in den här."
+  val pasteHere         = "Klistra in länken"
+  val notALink          = "Det här ser inte ut som en länk till snallo. Kopiera hela länken."
+  val useLink           = "Använd länken"
   val starting          = "Startar…"
   val joining           = "Går med…"
   val cannotSave        = "snallo går inte att använda här"
@@ -357,7 +375,7 @@ object SwedishTexts extends Texts:
   val showLink      = "Visa länken"
   val closeLink     = "Stäng länken"
   val clientLink    = "Länk till en klient till"
-  val clientLinkHow = s"Öppna den i en annan webbläsare där du vill använda snallo, till exempel i telefonen. Den fungerar en gång, inom ${Protocol.InviteDays} dagar. Ge den inte till någon annan: den som öppnar den kommer in som du."
+  val clientLinkHow = s"Kopiera den, och klistra in den i webbläsaren där du vill använda snallo, till exempel i telefonen. Om du trycker på den i en chatt kan den öppnas inuti den appen i stället. Den fungerar en gång, inom ${Protocol.InviteDays} dagar. Ge den inte till någon annan: den som öppnar den kommer in som du."
   val copy   = "Kopiera"
   val copied = "Kopierad"
   val share  = "Dela"
