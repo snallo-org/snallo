@@ -1,0 +1,77 @@
+package snallo
+
+import language.experimental.safe
+
+/** The way to a place in the Snallo Tree, such as /snallian/alma/family. All names before the last one are branches.
+  * The last one is a leaf, or one more branch.
+  */
+case class Path(names: Vector[String]):
+  def /(name: String): Path = Path(names :+ name)
+
+  def text: String = names.mkString("/", "/", "")
+
+  def name: String = names.lastOption.getOrElse("")
+
+  def branch: Path = Path(names.dropRight(1))
+
+  /** Somewhere below the branch, and not the branch itself. */
+  def isIn(branch: Path): Boolean = names.size > branch.names.size && names.startsWith(branch.names)
+
+object Path:
+  val MaxNameLength = 30
+  private val MaxNbrOfNames = 10
+
+  def apply(name: String): Path = Path(Vector(name))
+
+  /** Only what looks the same everywhere in an address of a web browser. */
+  def isNameOk(name: String): Boolean =
+    name.nonEmpty && name.length <= MaxNameLength && name.forall(isLetterOk)
+
+  private def isLetterOk(c: Char): Boolean = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+
+  /** None if it is not a path. */
+  def read(text: String): Option[Path] =
+    val names = text.drop(1).split("/", -1).toVector
+    Option.when(text.startsWith("/") && names.size <= MaxNbrOfNames && names.forall(isNameOk))(Path(names))
+
+  /** The letters of a text that can be used in a name, such as "Åsas båt" to "asas_bat". It can be empty.
+    * @param space what to write instead of a space
+    */
+  def nameFrom(text: String, space: String): String =
+    text.trim.toLowerCase.flatMap: c =>
+      if isLetterOk(c) then c.toString
+      else if c.isWhitespace then space
+      else similar.collectFirst { case (plain, letters) if letters.contains(c) => plain }.getOrElse("")
+    .take(MaxNameLength)
+
+  private val similar: Vector[(String, String)] = Vector(
+    "a" -> "åäáàâãāăą", "c" -> "çćč", "d" -> "ðďđ", "e" -> "éèêëēęě", "g" -> "ğģ", "i" -> "íìîïīıį", "k" -> "ķ", "l" -> "łľļ",
+    "n" -> "ñńňņ", "o" -> "öøóòôõōő", "r" -> "řŕ", "s" -> "śšşș", "t" -> "ťțţ", "u" -> "üúùûūůűų", "y" -> "ýÿ", "z" -> "źżž",
+    "ae" -> "æ", "oe" -> "œ", "ss" -> "ß", "th" -> "þ",
+  )
+
+/** How the Snallo Tree is arranged. The path tells who can see a leaf. */
+object Tree:
+  /** What belongs to each Snallian. Private: only members see a leaf here. */
+  val Snallians: Path = Path("snallian")
+  /** What everyone can read. Nothing is here yet. */
+  val Open: Path = Path("open")
+  /** For talking about snallo itself. All Snallians can read and write. */
+  val Snallo: Path = Path("snallo")
+  val Branches: Seq[Path] = Seq(Snallians, Open, Snallo)
+
+  val Help: Path = Snallo / "help"
+
+  private val Me = "me"
+
+  def home(userId: UserId): Path = Snallians / userId.value
+
+  /** For notes to oneself. Nobody else can ever be invited. */
+  def me(userId: UserId): Path = home(userId) / Me
+
+  def isMe(path: Path): Boolean = path.branch.branch == Snallians && path.name == Me
+
+  def isForEveryone(path: Path): Boolean = path.isIn(Snallo)
+
+  /** For now directly in one's own branch only. */
+  def mayCreate(userId: UserId, path: Path): Boolean = path.branch == home(userId) && Path.isNameOk(path.name)

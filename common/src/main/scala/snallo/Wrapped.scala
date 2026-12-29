@@ -11,6 +11,34 @@ trait Wrapped[A]:
 object SnallianId extends Wrapped[String]
 type SnallianId = SnallianId.Type
 
+/** The name that a Snallian chooses once, which is a part of paths. Two Snallians never have the same. */
+object UserId extends Wrapped[String]:
+  private val MinLength = 2
+
+  /** Could be mistaken for snallo itself, or for something in the tree. */
+  private val Reserved = Set(
+    "admin", "administrator", "board", "doctor", "guest", "help", "me", "member", "moderator", "official", "open", "owner", "root", "security",
+    "snallian", "snallo", "snallorator", "snallord", "support", "system", "webmaster",
+  )
+
+  def isOk(userId: UserId): Boolean =
+    Path.isNameOk(userId.value) && userId.value.length >= MinLength && !Reserved(userId.value)
+
+  /** Such as bjornregnell for Björn Regnell. None if the name has too few letters that can be used. */
+  def from(name: String): Option[UserId] =
+    Some(Path.nameFrom(name, space = "")).filter(_.length >= MinLength).map(UserId(_))
+
+  /** The same if it is free, and otherwise with the lowest number that makes it free, starting with 2.
+    * @param wanted only has letters that can be used
+    */
+  def firstFree(wanted: UserId, isTaken: UserId => Boolean): UserId =
+    def firstFrom(candidate: UserId, nextNr: Int): UserId =
+      if isOk(candidate) && !isTaken(candidate) then candidate
+      else firstFrom(UserId(wanted.value.take(Path.MaxNameLength - nextNr.toString.length) + nextNr), nextNr + 1)
+    firstFrom(wanted, nextNr = 2)
+
+type UserId = UserId.Type
+
 object ClientId extends Wrapped[String]
 type ClientId = ClientId.Type
 
