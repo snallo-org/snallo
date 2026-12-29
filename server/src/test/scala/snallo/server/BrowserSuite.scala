@@ -38,7 +38,7 @@ abstract class BrowserSuite extends munit.FunSuite:
     def goTo(tab: browser.Tab, path: String): Unit =
       tab.click(".place")
       tab.waitFor("!!document.querySelector('.places button')")
-      tab.eval(s"[...document.querySelectorAll('.places button')].find(b => b.textContent == '$path').click()")
+      tab.eval(s"[...document.querySelectorAll('.places button')].find(b => b.querySelector('.path').textContent == '$path').click()")
       waitForPlace(tab, path)
 
     /** What the box with a new link says. */

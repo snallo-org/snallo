@@ -20,7 +20,7 @@ class CoreSuite extends munit.FunSuite:
     var saved = Vector.empty[Effect]
 
     private def keep(effects: Vector[Effect]): Vector[Effect] =
-      saved ++= effects.filter { case _: (SaveChange | SaveEntry) => true; case _ => false }
+      saved ++= effects.filter { case _: (SaveChange | SaveEntry | SaveBookmark) => true; case _ => false }
       effects
 
     val help: LeafId =
@@ -143,7 +143,7 @@ class CoreSuite extends munit.FunSuite:
     val me = almaIn.leaves.find(l => Tree.isMe(l.path)).get.id
     for hidden <- Seq(family, me) do
       val receivers = f.send(alma, snall(hidden, "1", "secret")).collect { case Send(to, _) => to }
-      assertEquals(receivers, Vector(alma))
+      assertEquals(receivers.toSet, Set(alma))
     for leaf <- Seq(family, me, LeafId("none")) do
       isFailed(f.answers(eve, snall(leaf, "1", "hi")), UnknownLeaf, Some(SendId("1")))
       isFailed(f.answers(eve, ToServer.Invite(leaf, "Eve")), UnknownLeaf)
@@ -198,6 +198,33 @@ class CoreSuite extends munit.FunSuite:
       case other => fail(s"unexpected: $other")
     assertEquals(heardByBo("2").size, 1)
     assertEquals(f.newSnallian("Cia")._2.snallians.map(_.name), Seq("Alma", "Cia"))
+
+  test("unreadElsewhere: how far a Snallian has read is told to all clients of that Snallian, and to nobody else"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val (tablet, _) = f.accept(f.invite(InviteFor.NewClient(almaIn.snallian)), TestClient())
+    for i <- 1 to 3 do f.send(bo, snall(f.help, s"$i", "hi"))
+    assertEquals(f.state.bookmark(boIn.snallian, f.help), EntryNr(3)) // one's own are not unread
+    assertEquals(f.state.bookmark(almaIn.snallian, f.help), EntryNr(0))
+    def told(message: ToServer) = f.send(alma, message).collect { case Send(to, m) => to -> m }.toSet
+    val two = ToClient.MarkedRead(f.help, EntryNr(2))
+    assertEquals(told(ToServer.MarkRead(f.help, EntryNr(2))), Set[(ConnectionId, ToClient)](alma -> two, tablet -> two))
+    assertEquals(told(ToServer.MarkRead(f.help, EntryNr(1))), Set[(ConnectionId, ToClient)](alma -> two)) // never back
+    f.send(alma, snall(f.help, "a", "hello"))
+    assertEquals(f.state.bookmark(almaIn.snallian, f.help), EntryNr(2)) // the third is still unread
+    f.send(alma, ToServer.MarkRead(f.help, EntryNr(99)))
+    assertEquals(f.state.bookmark(almaIn.snallian, f.help), EntryNr(4)) // not further than there is
+    isFailed(f.answers(alma, ToServer.MarkRead(boIn.leaves.find(l => Tree.isMe(l.path)).get.id, EntryNr(1))), UnknownLeaf)
+
+  test("unreadElsewhere: someone who is new in a leaf starts with everything read"):
+    val f = Fixture()
+    val ((alma, _), (bo, boIn)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val family = f.create(alma, "/snallian/alma/family")
+    for leaf <- Seq(family, f.help) do f.send(alma, snall(leaf, "1", "before"))
+    f.answers(bo, ToServer.JoinLeaf(f.inviteTo(family, alma, "Bo")))
+    assertEquals(f.state.bookmark(boIn.snallian, family), EntryNr(1))
+    val (_, cia) = f.accept(f.inviteTo(family, alma, "Cia"), TestClient(), "Cia")
+    assertEquals(cia.bookmarks.toSet, cia.leaves.map(l => Bookmark(l.id, EntryNr(if Tree.isMe(l.path) then 0 else 1))).toSet)
 
   test("strangerIsRefused: someone with an invitation may take some time, but not others"):
     val f = Fixture()
@@ -340,7 +367,7 @@ class CoreSuite extends munit.FunSuite:
     val effects = f.send(alma, snall(f.help, "a1", "Hej!"))
     val entry = f.state.logs(f.help).entries.head
     assertEquals(effects.head, SaveEntry(f.help, entry))
-    assertEquals(effects.tail.filterNot { case Send(_, _: ToClient.Introduced) => true; case _ => false }.toSet, Set(alma, bo).map(Send(_, ToClient.Entries(f.help, Seq(entry), EntryNr(1)))))
+    assertEquals(effects.tail.filterNot { case Send(_, _: (ToClient.Introduced | ToClient.MarkedRead)) | _: SaveBookmark => true; case _ => false }.toSet, Set(alma, bo).map(Send(_, ToClient.Entries(f.help, Seq(entry), EntryNr(1)))))
 
   test("sendAgainSafely: a snall that is sent twice is saved once"):
     val f = Fixture()

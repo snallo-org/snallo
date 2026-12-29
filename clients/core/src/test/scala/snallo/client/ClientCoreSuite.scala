@@ -15,7 +15,7 @@ class ClientCoreSuite extends munit.FunSuite:
   private val (code, otherCode) = (InviteCode("code"), InviteCode("other"))
   private val client = ClientId("d1")
   private val challenge = Challenge("random")
-  private val signedIn = ToClient.SignedIn(alma.id, client, Seq(alma, bo), Seq(family))
+  private val signedIn = ToClient.SignedIn(alma.id, client, Seq(alma, bo), Seq(family), Seq.empty)
   private val saved = SavedAccess(code, Some(client))
 
   private def snalled(nr: Long, by: Snallian = bo, sendId: String = "x") =
@@ -173,6 +173,32 @@ class ClientCoreSuite extends munit.FunSuite:
     val tooLate = opened()
     assertEquals(tooLate.hear(ToClient.Failed(Reason.BadInvite, None)), Vector(Effect.ForgetLink))
     assertEquals(tooLate.state.notice, Some(Notice.NotDone(Reason.BadInvite)))
+
+  private def entry(nr: Long) = Entry(EntryNr(nr), Event.Snalled(bo.id, Millis(nr), SendId(s"$nr"), Content.Plain("hi")))
+
+  test("unreadElsewhere: what is new in another leaf is unread until it has been seen on some client"):
+    val f = online()
+    f.state = f.state.copy(leaves = Vector(almasMe, family))
+    f.hear(ToClient.Entries(family.id, Seq(entry(1), entry(2)), EntryNr(2)))
+    assertEquals((f.state.nbrOfUnread(family.id), f.state.nbrOfUnread, f.state.hasUnreadElsewhere), (2L, 2L, true))
+    f.receive(Input.GoTo(Some(family.path)))
+    assert(!f.state.hasUnreadElsewhere) // it is shown, but maybe not all of it
+    assertEquals(f.receive(Input.Seen(family.id, EntryNr(1))), Vector(Effect.Send(ToServer.MarkRead(family.id, EntryNr(1)))))
+    assertEquals(f.receive(Input.Seen(family.id, EntryNr(1))), Vector.empty) // once is enough
+    assertEquals(f.state.nbrOfUnread, 1L)
+    f.hear(ToClient.MarkedRead(family.id, EntryNr(2))) // on the phone
+    assertEquals(f.state.nbrOfUnread, 0L)
+    f.hear(ToClient.MarkedRead(family.id, EntryNr(1))) // a late answer
+    assertEquals(f.state.nbrOfUnread, 0L)
+
+  test("unreadElsewhere: what was seen without a connection is told when it is back"):
+    val f = online()
+    f.hear(ToClient.Entries(family.id, Seq(entry(1), entry(2)), EntryNr(2)))
+    f.receive(Input.Closed)
+    assertEquals(f.receive(Input.Seen(family.id, EntryNr(2))), Vector.empty)
+    f.after(1000)
+    assert(f.sent(f.signIn()).contains(ToServer.MarkRead(family.id, EntryNr(2))))
+    assertEquals(f.state.nbrOfUnread, 0L)
 
   test("inviteToChannel: a new member is shown without reading the channel again"):
     val f = online()
@@ -434,7 +460,7 @@ class ClientCoreSuite extends munit.FunSuite:
           case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge))
           case _: ToServer.SignIn =>
             isSignedIn(i) = true
-            answer(ToClient.SignedIn(snallians(i).id, client, snallians, Seq(family)))
+            answer(ToClient.SignedIn(snallians(i).id, client, snallians, Seq(family), Seq.empty))
           case ToServer.Snall(_, sendId, content) => log.findSnall(snallians(i).id, sendId) match
             case Some(entry) => read(Vector(entry))
             case None =>

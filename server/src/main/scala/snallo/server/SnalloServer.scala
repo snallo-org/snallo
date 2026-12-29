@@ -129,13 +129,14 @@ class SnalloServer(
       try effect match
         case Effect.SaveChange(change)        => store.save(change)
         case Effect.SaveEntry(leaf, entry)    => store.save(leaf, entry)
+        case Effect.SaveBookmark(moved)       => store.save(moved)
         case _: (Effect.Send | Effect.Close)  => ()
       catch case NonFatal(e) => throw CannotSave(e)
 
     def tell(effect: Effect): Unit = effect match
       case Effect.Send(to, message)                    => clients.get(to).foreach(c => send(c.session, Json.encode(message)))
       case Effect.Close(id)                            => clients.get(id).foreach(c => close(c.session))
-      case _: (Effect.SaveChange | Effect.SaveEntry) => ()
+      case _: (Effect.SaveChange | Effect.SaveEntry | Effect.SaveBookmark) => ()
 
     def tick(): Unit =
       visitors.tidy()

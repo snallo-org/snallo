@@ -48,12 +48,15 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(states.load(), Right(State()))
       changes.foreach(states.save)
       entries.foreach(states.save(channel.id, _))
+      for (leaf, nr) <- Seq(channel.id -> 1, channel.id -> 2, me.id -> 7, LeafId("gone") -> 1) do
+        states.save(BookmarkMoved(alma.id, leaf, EntryNr(nr)))
     withStore(dir): store =>
       val state = StateStore(store).load().orFail
       assertEquals(state.registry, changes.foldLeft(Registry())(_.updated(_)))
       assertEquals(state.registry.clients.size, 3)
       assertEquals(state.registry.leaves(channel.id).members, Seq(alma.id, bo.id))
       assertEquals(state.registry.openInvites.size, 0)
+      assertEquals(state.bookmarks, Map(alma.id -> Map(channel.id -> EntryNr(2), me.id -> EntryNr(0)))) // not further than there is
       assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog()))
 
   dirs.test("savedHistory: half a line after a crash is removed, and new entries can be added"): dir =>

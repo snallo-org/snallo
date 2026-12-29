@@ -37,17 +37,19 @@ enum ToServer:
   case ReadLatest(leaf: LeafId, maxNbrOfItems: Int)
   case ReadAfter(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)
   case ReadBefore(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)
+  case MarkRead(leaf: LeafId, nr: EntryNr)
 
 /** From the server to a client. */
 enum ToClient:
   case Welcome(version: Int, challenge: Challenge)
   case InviteFound(code: InviteCode, invite: InviteInfo)
   case UserIdChecked(userId: UserId, suggestion: UserId)
-  case SignedIn(snallian: SnallianId, client: ClientId, snallians: Seq[Snallian], leaves: Seq[Leaf])
+  case SignedIn(snallian: SnallianId, client: ClientId, snallians: Seq[Snallian], leaves: Seq[Leaf], bookmarks: Seq[Bookmark])
   case Introduced(snallians: Seq[Snallian])
   case LeafChanged(leaf: Leaf)
   case Invited(name: String, code: InviteCode)
   case Entries(leaf: LeafId, entries: Seq[Entry], lastNr: EntryNr)
+  case MarkedRead(leaf: LeafId, nr: EntryNr)
   case Failed(reason: Reason, sendId: Option[SendId])
 
 /** What someone who has the link may know about an invitation. */

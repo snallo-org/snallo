@@ -29,6 +29,8 @@ enum Input:
   case Write(leaf: LeafId, sendId: SendId, text: String)
   case Discard(sendId: SendId)
   case ReadEarlier(leaf: LeafId)
+  /** The user has seen everything in the leaf, up to and including this entry. */
+  case Seen(leaf: LeafId, nr: EntryNr)
   /** Go to a place in the tree, or to one's own channel. */
   case GoTo(place: Option[Path])
   /** Create a channel in one's own branch. */
@@ -135,6 +137,12 @@ object ClientCore:
     case Input.ReadEarlier(leaf) => state.history(leaf).firstNr match
       case Some(nr) if state.isOnline => ask(state, now, ToServer.ReadBefore(leaf, nr, PageSize))
       case _                          => (state, Vector.empty)
+
+    // If the client is offline, the server is told when it is back.
+    case Input.Seen(leaf, nr) if nr.value > state.bookmark(leaf).value =>
+      val next = state.copy(bookmarks = state.bookmarks + (leaf -> nr))
+      if state.isOnline then ask(next, now, ToServer.MarkRead(leaf, nr)) else (next, Vector.empty)
+    case _: Input.Seen => (state, Vector.empty)
 
     case Input.GoTo(place) => (state.copy(place = place), Vector.empty)
 
@@ -266,6 +274,10 @@ object ClientCore:
 
     case ToClient.Entries(leaf, entries, lastNr) => gotEntries(state, leaf, entries.toVector, lastNr, now)
 
+    case ToClient.MarkedRead(leaf, nr) =>
+      val furthest = EntryNr(nr.value.max(state.bookmark(leaf).value))
+      (state.copy(bookmarks = state.bookmarks + (leaf -> furthest)), Vector.empty)
+
     case ToClient.Failed(reason, Some(sendId)) =>
       val outbox = state.outbox.map(o => if o.sendId == sendId then o.copy(problem = Some(reason)) else o)
       (state.copy(outbox = outbox), Vector.empty)
@@ -315,6 +327,9 @@ object ClientCore:
       case Joined(in.client, _) => Vector.empty
       case _                    => Vector(SaveClient(in.client))
     val ids = in.leaves.map(_.id).toSet
+    val known = in.bookmarks.map(b => b.leaf -> b.nr).toMap
+    val readOffline = in.leaves.toVector.map(l => Bookmark(l.id, state.bookmark(l.id)))
+      .filter(b => b.nr.value > known.get(b.leaf).fold(0L)(_.value))
     val next = state.copy(
       access = Joined(in.client, unusedCode),
       link = Online,
@@ -322,12 +337,13 @@ object ClientCore:
       snallians = in.snallians.toVector,
       leaves = in.leaves.toVector,
       histories = state.histories.filter((id, _) => ids(id)),
+      bookmarks = known ++ readOffline.map(b => b.leaf -> b.nr),
       place = found.orElse(state.place),
       awaited = None,
       notice = if state.awaited.isDefined && found.isEmpty then Some(Notice.NoAnswer) else state.notice,
     )
     val (asked, questions) = askForNews(next, now)
-    val (last, snalls) = ask(asked, now, next.outbox.filter(_.problem.isEmpty).map(snall)*)
+    val (last, snalls) = ask(asked, now, (readOffline.map(b => ToServer.MarkRead(b.leaf, b.nr)) ++ next.outbox.filter(_.problem.isEmpty).map(snall))*)
     val aboutLink = unusedCode.fold(Vector(ForgetLink))(code => Vector(Send(ToServer.LookAtInvite(code))))
     (last, save ++ aboutLink ++ questions ++ snalls)
 
@@ -341,7 +357,8 @@ object ClientCore:
     def withHistory(h: History): ClientState = next.copy(histories = next.histories + (leaf -> h))
     if old.lastNr.exists(_.value > lastNr.value) then
       // The server has less than before, for example since a backup has been restored. Start again from what it has.
-      ask(withHistory(History()), now, ToServer.ReadLatest(leaf, PageSize))
+      val bookmark = EntryNr(next.bookmark(leaf).value.min(lastNr.value))
+      ask(withHistory(History()).copy(bookmarks = next.bookmarks + (leaf -> bookmark)), now, ToServer.ReadLatest(leaf, PageSize))
     else
       // If there is a gap, these entries are left out. They come again as an answer to the question below.
       val history = old.joinedWith(entries).getOrElse(old)

@@ -31,6 +31,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `ReadLatest` | `leaf`, `maxNbrOfItems` | Ask for the newest entries. |
 | `ReadAfter` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
 | `ReadBefore` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly before number `nr`, to scroll back. |
+| `MarkRead` | `leaf`, `nr` | The Snallian has seen everything up to and including number `nr`. |
 
 ```json
 {"type":"Hello","version":2}
@@ -47,6 +48,7 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"ReadLatest","leaf":"c1","maxNbrOfItems":50}
 {"type":"ReadAfter","leaf":"c1","nr":41,"maxNbrOfItems":50}
 {"type":"ReadBefore","leaf":"c1","nr":41,"maxNbrOfItems":50}
+{"type":"MarkRead","leaf":"c1","nr":42}
 ```
 
 ## Server to client (`ToClient`)
@@ -56,11 +58,12 @@ This is how a snallo client talks to the server. The requirements are in
 | `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
 | `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name that the inviter wrote, who the inviter is, and the path of the leaf. The last two can be null. `ForClient` has the name of the Snallian. |
 | `UserIdChecked` | `userId`, `suggestion` | Answer to `CheckUserId`. The suggestion is the same userid if it is free, and otherwise one that is. |
-| `SignedIn` | `snallian`, `client`, `snallians`, `leaves` | The client is accepted. Who you are, the Snallians you meet somewhere, and the leaves you can see. |
+| `SignedIn` | `snallian`, `client`, `snallians`, `leaves`, `bookmarks` | The client is accepted. Who you are, the Snallians you meet somewhere, the leaves you can see, and how far you have read in each. |
 | `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
 | `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member. |
 | `Invited` | `name`, `code` | Answer to `Invite` and `InviteClient`: who it is for, and the code to put in the link. |
 | `Entries` | `leaf`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the leaf. |
+| `MarkedRead` | `leaf`, `nr` | How far you have read. Sent to all your clients, and to nobody else. |
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
@@ -68,11 +71,12 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","name":"Bo","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
-{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","userId":"alma","name":"Alma"}],"leaves":[{"id":"c2","path":"/snallian/alma/me","leafType":"Channel","owner":"m1","members":["m1"]},{"id":"c3","path":"/snallo/help","leafType":"Channel","owner":null,"members":[]}]}
+{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","userId":"alma","name":"Alma"}],"leaves":[{"id":"c2","path":"/snallian/alma/me","leafType":"Channel","owner":"m1","members":["m1"]},{"id":"c3","path":"/snallo/help","leafType":"Channel","owner":null,"members":[]}],"bookmarks":[{"leaf":"c2","nr":3},{"leaf":"c3","nr":0}]}
 {"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
 {"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
+{"type":"MarkedRead","leaf":"c1","nr":42}
 {"type":"Failed","reason":"BadInvite","sendId":null}
 {"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
 ```
@@ -166,6 +170,16 @@ New entries can arrive before the client has got what it missed. If the first nu
 the last it has, there is a gap, and it has to ask for what is in between.
 
 If a client is unsure whether a snall was sent, it sends it again with the same `sendId`.
+
+## Unread
+
+The server keeps a **bookmark** for each Snallian and leaf: the number of the last entry that the Snallian has read. What has a
+higher number is unread. A client sends `MarkRead` when it has shown an entry to the user, and the server tells all clients of the
+same Snallian with `MarkedRead`. Others are never told how far someone has read.
+
+- A bookmark only moves forward. A lower number is answered with where the bookmark is.
+- It follows with what Snallians write themselves, if they had read everything before that.
+- Someone who is new in a leaf starts with everything read.
 
 ## Changing the protocol
 

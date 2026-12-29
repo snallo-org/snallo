@@ -57,6 +57,8 @@ trait Texts:
   def status(link: Link): String
 
   def choosePlace: String
+  def unreadElsewhere: String
+  def unread(nbr: Long): String
   def yours: String
   def invitedTo: String
   def forEveryone: String
@@ -145,6 +147,8 @@ object EnglishTexts extends Texts:
     case _               => "Connecting…"
 
   val choosePlace    = "Where do you want to go?"
+  val unreadElsewhere   = "Unread snalls in other channels"
+  def unread(nbr: Long) = s"$nbr unread"
   val yours          = "Yours"
   val invitedTo      = "Where you are a member"
   val forEveryone    = "For everyone"
@@ -249,6 +253,8 @@ object SwedishTexts extends Texts:
     case _               => "Ansluter…"
 
   val choosePlace    = "Vart vill du gå?"
+  val unreadElsewhere   = "Olästa snallar i andra kanaler"
+  def unread(nbr: Long) = if nbr == 1 then "1 oläst" else s"$nbr olästa"
   val yours          = "Dina"
   val invitedTo      = "Där du är medlem"
   val forEveryone    = "För alla"

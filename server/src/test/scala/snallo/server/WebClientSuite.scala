@@ -105,6 +105,35 @@ class WebClientSuite extends BrowserSuite:
     bo.savePicture("chat-narrow")
     alma.savePicture("chat-wide")
 
+  browserTest("unreadElsewhere: a dot shows that there is something new in another channel, until it has been read on some client"): f =>
+    import f.*
+    val links = Seq("Alma", "Bo").map(server.adminLink)
+    server.start()
+    val alma = join(browser.newClient(390, 844, isPhone = true, languages = "sv-SE"), links(0), connected = "Ansluten")
+    val computer = join(browser.newClient(1280, 800), links(1), "Bo")
+    computer.click(".you button")
+    val phone = joinAgain(browser.newClient(390, 844, isPhone = true), takeLink(computer))
+    goTo(alma, "/snallo/help")
+    for tab <- Seq(computer, phone) do assert(tab.isTrue("!document.querySelector('.place .dot') && document.title == 'snallo'"))
+    for text <- Seq("ett", "två") do say(alma, text)
+    waitForTexts(alma, "ett", "två")
+    for tab <- Seq(computer, phone) do
+      tab.waitFor("!!document.querySelector('.place .dot')")
+      tab.waitFor("document.title == '(2) snallo'")
+      tab.click(".place")
+      tab.waitFor("document.querySelector('.places .unread')?.textContent == '2'")
+    computer.savePicture("unread-wide")
+    phone.savePicture("unread-narrow")
+    phone.press("Escape", 27)
+    goTo(phone, "/snallo/help")
+    for tab <- Seq(computer, phone) do tab.waitFor("!document.querySelector('.place .dot, .unread') && document.title == 'snallo'")
+    assert(alma.isTrue("!document.querySelector('.place .dot') && document.title == 'snallo'")) // one's own are not unread
+    phone.click(".show-members") // the channel is not visible now
+    say(alma, "tre")
+    phone.waitFor("document.title == '(1) snallo'")
+    phone.click(".show-members")
+    phone.waitFor("document.title == 'snallo'")
+
   browserTest("openByPath, othersCannotSee, askForHelp: the path is an address, and shows only what one may see"): f =>
     import f.*
     val links = Seq("Alma", "Bo").map(server.adminLink)

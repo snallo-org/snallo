@@ -18,6 +18,9 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
     span(cls := "branch", child.text <-- current.map(_.fold("")(path => if path.branch.names.isEmpty then "/" else s"${path.branch.text}/"))),
     span(cls := "name", child.text <-- current.map(_.fold("")(_.name))),
     span(cls := "arrow", aria.hidden := true, "▾"),
+    child.maybe <-- state.map(_.hasUnreadElsewhere).distinct.map(Option.when(_)(
+      span(cls := "dot", role := "img", aria.label := texts.unreadElsewhere, title := texts.unreadElsewhere)
+    )),
     onClick --> (_ => isShown.set(true)),
   )
 
@@ -29,24 +32,27 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
       val (own, others) = s.leaves.sortBy(l => (!Tree.isMe(l.path), l.path.text)).partition(l => home.exists(l.path.isIn))
       val (forEveryone, invited) = others.partition(_.isForEveryone)
       Seq(texts.yours -> own, texts.invitedTo -> invited, texts.forEveryone -> forEveryone)
-        .map((title, leaves) => title -> leaves.map(_.path)).filter(_._2.nonEmpty)
+        .map((title, leaves) => title -> leaves.map(l => (l.id, l.path))).filter(_._2.nonEmpty)
     .distinct
     Dialog(Val(texts.choosePlace), () => close(),
       h2(texts.choosePlace),
       div(
         cls := "places",
         children <-- groups.combineWith(current).map: (groups, current) =>
-          groups.map((title, paths) => sectionTag(h3(title), paths.map(path => choice(path, current.contains(path))))),
+          groups.map((title, leaves) => sectionTag(h3(title), leaves.map((id, path) => choice(id, path, current.contains(path))))),
       ),
       createForm,
       button(tpe := "button", texts.close, onClick --> (_ => close())),
     )
 
-  private def choice(path: Path, isCurrent: Boolean): HtmlElement = button(
+  private def choice(leaf: LeafId, path: Path, isCurrent: Boolean): HtmlElement = button(
     tpe := "button",
     cls("current") := isCurrent,
     aria.current := (if isCurrent then "page" else "false"),
-    span(cls := "branch", s"${path.branch.text}/"), span(cls := "name", path.name),
+    span(cls := "path", span(cls := "branch", s"${path.branch.text}/"), span(cls := "name", path.name)),
+    child.maybe <-- state.map(_.nbrOfUnread(leaf)).distinct.map(n => Option.when(n > 0)(
+      span(cls := "unread", title := texts.unread(n), span(cls := "dot", aria.hidden := true), if n > 99 then "99+" else n.toString)
+    )),
     onClick --> { _ => tell(Input.GoTo(Some(path))); close() },
   )
 

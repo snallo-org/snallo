@@ -21,6 +21,7 @@ object Main:
       child <-- Settings.language.map(View(state.signal, _, client.receive).element),
       child.maybe <-- Settings.dialog,
       state.signal.map(shownPath).distinct --> (_.foreach(showInAddress)),
+      state.signal.map(_.nbrOfUnread).distinct --> (n => dom.document.title = if n > 0 then s"($n) snallo" else "snallo"),
       Settings.language --> (l => dom.document.documentElement.setAttribute("lang", l.code)),
     ))
 

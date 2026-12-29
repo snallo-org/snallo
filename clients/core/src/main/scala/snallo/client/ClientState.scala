@@ -14,6 +14,7 @@ case class ClientState(
   snallians: Vector[Snallian] = Vector.empty,
   leaves: Vector[Leaf] = Vector.empty,
   histories: Map[LeafId, History] = Map.empty,
+  bookmarks: Map[LeafId, EntryNr] = Map.empty, // how far this Snallian has read, on any client
   outbox: Vector[Outgoing] = Vector.empty,
   place: Option[Path] = None,   // where the user wants to be. At first it is one's own channel
   awaited: Option[Path] = None, // the user has asked to create or join this leaf, and goes there when it comes
@@ -42,6 +43,15 @@ case class ClientState(
   def leaf: Option[Leaf] = place.orElse(self.map(s => Tree.me(s.userId))).flatMap(leafAt)
 
   def history(leaf: LeafId): History = histories.getOrElse(leaf, History())
+
+  def bookmark(leaf: LeafId): EntryNr = bookmarks.getOrElse(leaf, EntryNr(0))
+
+  def nbrOfUnread(leaf: LeafId): Long = history(leaf).lastNr.fold(0L)(last => (last.value - bookmark(leaf).value).max(0))
+
+  def nbrOfUnread: Long = leaves.map(l => nbrOfUnread(l.id)).sum
+
+  /** In another leaf than the one that is shown. */
+  def hasUnreadElsewhere: Boolean = leaves.exists(l => !leaf.exists(_.id == l.id) && nbrOfUnread(l.id) > 0)
 
 /** May this client use snallo? */
 enum Access:

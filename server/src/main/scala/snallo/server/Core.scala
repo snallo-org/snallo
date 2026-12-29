@@ -13,16 +13,28 @@ case class Connection(challenge: Option[Challenge] = None, client: Option[Client
   /** Someone with an invitation may need some time to choose a name. */
   def mayStay: Boolean = client.isDefined || hasInvite
 
+/** What is saved when a Snallian has read further in a leaf. */
+case class BookmarkMoved(snallian: SnallianId, leaf: LeafId, nr: EntryNr)
+
 case class State(
   registry: Registry = Registry(),
   logs: Map[LeafId, EventLog] = Map.empty, // one for each leaf in the registry
+  bookmarks: Map[SnallianId, Map[LeafId, EntryNr]] = Map.empty,
   connections: Map[ConnectionId, Connection] = Map.empty,
-)
+):
+  /** The last entry in the leaf that the Snallian has read. The first entry has number 1. */
+  def bookmark(snallian: SnallianId, leaf: LeafId): EntryNr =
+    bookmarks.get(snallian).flatMap(_.get(leaf)).getOrElse(EntryNr(0))
+
+  def withBookmark(moved: BookmarkMoved): State =
+    val ofSnallian = bookmarks.getOrElse(moved.snallian, Map.empty) + (moved.leaf -> moved.nr)
+    copy(bookmarks = bookmarks + (moved.snallian -> ofSnallian))
 
 /** What has to be done after a message, in this order. */
 enum Effect:
   case SaveChange(change: Change)
   case SaveEntry(leaf: LeafId, entry: Entry)
+  case SaveBookmark(moved: BookmarkMoved)
   case Send(to: ConnectionId, message: ToClient)
   case Close(connection: ConnectionId)
 
@@ -140,16 +152,18 @@ class Core(env: Env):
           val client = Client(clientId, snallian.id, key)
           val me = Leaf(LeafId(env.newId()), Tree.me(snallian.userId), LeafType.Channel, Some(snallian.id), Seq(snallian.id))
           val (registered, saved) = change(state, Change.SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, env.now()))
-          val next = withLog(registered, me.id)
+          // What was written before does not count as unread for someone who is new.
+          val (next, marked) = readAll(withLog(registered, me.id), snallian.id, registered.registry.leavesSeenBy(snallian.id).map(_.id))
           val told = joined.toVector.flatMap(tellAbout(next, _)) // the new Snallian is not signed in yet
           val (last, sent) = signedIn(next, from, client)
-          (last, saved ++ sent ++ told)
+          (last, saved ++ marked ++ sent ++ told)
 
   private def signedIn(state: State, from: ConnectionId, client: Client): Result =
     val leaves = state.registry.leavesSeenBy(client.snallian)
     // Only those that the Snallian meets somewhere.
     val met = leaves.flatMap(l => l.members ++ (if l.isForEveryone then state.logs(l.id).writers else Set.empty)).toSet + client.snallian
-    val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), leaves)
+    val bookmarks = leaves.map(l => Bookmark(l.id, state.bookmark(client.snallian, l.id)))
+    val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), leaves, bookmarks)
     (withConnection(state, from, Connection(client = Some(client))), Vector(Send(from, message)))
 
   private def snallians(state: State, ids: Iterable[SnallianId]): Seq[Snallian] =
@@ -175,8 +189,10 @@ class Core(env: Env):
               case InviteFor.Person(_, _, Some(leaf)) => Right(leaf)
               case _                                  => Left(NotAllowed)
           yield
-            val (next, saved) = change(state, Change.MemberJoined(env.hash(code), leaf, snallian, env.now()))
-            (next, saved ++ tellAbout(next, leaf))
+            val isNewHere = !state.registry.leaves.get(leaf).exists(_.canBeSeenBy(snallian))
+            val (joined, saved) = change(state, Change.MemberJoined(env.hash(code), leaf, snallian, env.now()))
+            val (next, marked) = readAll(joined, snallian, if isNewHere then Seq(leaf) else Seq.empty)
+            (next, saved ++ marked ++ tellAbout(next, leaf))
 
       case CreateLeaf(path, leafType) =>
         orFailed(state, from):
@@ -212,6 +228,28 @@ class Core(env: Env):
       case ReadAfter(leaf, nr, maxNbrOfItems)  => read(state, from, snallian, leaf)(_.after(nr, maxNbrOfItems))
       case ReadBefore(leaf, nr, maxNbrOfItems) => read(state, from, snallian, leaf)(_.before(nr, maxNbrOfItems))
 
+      case MarkRead(leaf, nr) =>
+        orFailed(state, from):
+          for _ <- seen(state, snallian, leaf) yield
+            val (next, moved) = moveBookmark(state, snallian, leaf, nr)
+            if moved.nonEmpty then (next, moved)
+            else (state, Vector(Send(from, ToClient.MarkedRead(leaf, state.bookmark(snallian, leaf)))))
+
+  /** Only forward, since another client of the Snallian may have shown more. All clients of the Snallian are told, and nobody else. */
+  private def moveBookmark(state: State, snallian: SnallianId, leaf: LeafId, nr: EntryNr): Result =
+    val to = EntryNr(nr.value.min(state.logs(leaf).lastNr.value))
+    if to.value <= state.bookmark(snallian, leaf).value then (state, Vector.empty)
+    else
+      val moved = BookmarkMoved(snallian, leaf, to)
+      val own = state.connections.toVector.collect { case (id, c) if c.client.exists(_.snallian == snallian) => id }
+      (state.withBookmark(moved), SaveBookmark(moved) +: own.map(Send(_, ToClient.MarkedRead(leaf, to))))
+
+  private def readAll(state: State, snallian: SnallianId, leaves: Seq[LeafId]): Result =
+    leaves.foldLeft((state, Vector.empty[Effect])):
+      case ((s, effects), leaf) =>
+        val (next, more) = moveBookmark(s, snallian, leaf, s.logs(leaf).lastNr)
+        (next, effects ++ more)
+
   private def sendInvite(state: State, from: ConnectionId, name: String, inviteFor: InviteFor): Result =
     val (next, saved, code) = invite(state, inviteFor)
     (next, saved :+ Send(from, ToClient.Invited(name, code)))
@@ -235,13 +273,16 @@ class Core(env: Env):
             (state, Vector(Send(from, ToClient.Entries(leafId, Seq(entry), log.lastNr))))
           case None =>
             val (longer, entry) = log.add(Event.Snalled(snallian, env.now(), sendId, content))
-            val next = state.copy(logs = state.logs + (leafId -> longer))
+            val written = state.copy(logs = state.logs + (leafId -> longer))
+            // One's own snall is not unread. But if there is something unread before it, the Snallian should not miss that.
+            val hadReadAll = state.bookmark(snallian, leafId) == log.lastNr
+            val (next, marked) = if hadReadAll then moveBookmark(written, snallian, leafId, entry.nr) else (written, Vector.empty)
             // Members already know each other.
             val isNewHere = leaf.isForEveryone && !log.hasSnallBy(snallian)
             val introduced =
               if isNewHere then toAllWhoSee(next, leaf, ToClient.Introduced(snallians(next, Seq(snallian)))) else Vector.empty
             val told = toAllWhoSee(next, leaf, ToClient.Entries(leafId, Seq(entry), longer.lastNr))
-            (next, (SaveEntry(leafId, entry) +: introduced) ++ told)
+            (next, (SaveEntry(leafId, entry) +: marked) ++ introduced ++ told)
 
   private def read(state: State, from: ConnectionId, snallian: SnallianId, leaf: LeafId)(entries: EventLog => Seq[Entry]): Result =
     orFailed(state, from):

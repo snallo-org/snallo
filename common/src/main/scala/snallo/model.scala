@@ -26,6 +26,9 @@ case class Leaf(id: LeafId, path: Path, leafType: LeafType, owner: Option[Snalli
 
   def canInvite(snallian: SnallianId): Boolean = owner.contains(snallian) && audience == Audience.Members
 
+/** How far a Snallian has read in a leaf: everything up to and including this entry. Others cannot see it. */
+case class Bookmark(leaf: LeafId, nr: EntryNr)
+
 /** What a Snallian has written. The server passes it on without looking inside. */
 enum Content:
   case Plain(text: String)

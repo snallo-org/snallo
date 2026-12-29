@@ -86,9 +86,12 @@ input, textarea {
 .place { display: flex; align-items: center; gap: .1rem; min-width: 0; max-width: 100%; padding: 0 .75rem; }
 .branch { color: var(--muted); }
 .place .branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.place .name { flex: none; max-width: calc(100% - 4rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .name { flex: none; max-width: calc(100% - 5rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name { font-weight: 600; }
 .arrow { flex: none; margin-left: .35rem; color: var(--muted); }
+.dot { flex: none; display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; background: var(--accent); }
+.place .dot { margin-left: .4rem; }
+.unread { flex: none; display: flex; align-items: center; gap: .35rem; font-weight: 600; }
 .status { flex: 1; color: var(--muted); font-size: .85rem; }
 .middle { display: grid; grid-template-columns: 17rem minmax(0, 1fr); min-height: 0; }
 
@@ -172,7 +175,8 @@ input, textarea {
 .places { display: grid; gap: 1rem; }
 .places section, .create { display: grid; gap: .4rem; }
 .places h3, .create h3 { color: var(--muted); font-size: .9rem; }
-.places button { padding: .6rem .75rem; text-align: start; overflow-wrap: anywhere; }
+.places button { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem .75rem; text-align: start; }
+.places .path { min-width: 0; overflow-wrap: anywhere; }
 .places button.current { border-color: var(--accent); background: var(--own); }
 .nothing { display: grid; align-content: center; justify-items: start; gap: 1rem; max-width: 28rem; margin: 0 auto; padding: 1.25rem; }
 .box .row { display: flex; flex-wrap: wrap; gap: .5rem; }
