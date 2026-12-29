@@ -22,10 +22,7 @@ class EventStore private (dir: Path, lockFile: FileChannel) extends AutoCloseabl
   /** Everything in a log, oldest first, or a text that says what is wrong with it. */
   def readAll[A: Reader](log: String): Either[String, Vector[A]] =
     removeHalfLine(open(log))
-    val lines = String(Files.readAllBytes(pathOf(log)), UTF_8).linesIterator.toVector
-    EventStore.allOrFirstProblem:
-      lines.zipWithIndex.map: (line, i) =>
-        Json.decode[A](line).toRight(s"${pathOf(log)}: line ${i + 1} cannot be understood.")
+    EventStore.decodeLines(pathOf(log), String(Files.readAllBytes(pathOf(log)), UTF_8))
 
   def append[A: Writer](log: String, value: A): Unit =
     val file = open(log)
@@ -40,8 +37,7 @@ class EventStore private (dir: Path, lockFile: FileChannel) extends AutoCloseabl
     lockFile.close()
 
   private def pathOf(log: String): Path =
-    require(log.matches("[A-Za-z0-9_-]+"), s"bad name of log: $log")
-    dir.resolve(s"$log.jsonl")
+    EventStore.pathOf(dir, log)
 
   private def open(log: String): FileChannel =
     files.getOrElseUpdate(log, EventStore.openPrivateFile(pathOf(log)))
@@ -67,6 +63,23 @@ object EventStore:
     else
       lockFile.close()
       Left(s"$dir is used by another snallo server. Stop it first.")
+
+  /** What a log says now. It changes nothing, and works also while a server uses the directory. */
+  def peek[A: Reader](dir: Path, log: String): Either[String, Vector[A]] =
+    val path = pathOf(dir, log)
+    if !Files.exists(path) then Left(s"There is no $path")
+    else
+      val text = String(Files.readAllBytes(path), UTF_8)
+      decodeLines(path, text.take(text.lastIndexOf('\n') + 1)) // the last line may be only half written
+
+  private def pathOf(dir: Path, log: String): Path =
+    require(log.matches("[A-Za-z0-9_-]+"), s"bad name of log: $log")
+    dir.resolve(s"$log.jsonl")
+
+  private def decodeLines[A: Reader](path: Path, text: String): Either[String, Vector[A]] =
+    allOrFirstProblem:
+      text.linesIterator.toVector.zipWithIndex.map: (line, i) =>
+        Json.decode[A](line).toRight(s"$path: line ${i + 1} cannot be understood.")
 
   def allOrFirstProblem[A](results: Vector[Either[String, A]]): Either[String, Vector[A]] =
     val (problems, values) = results.partitionMap(identity)

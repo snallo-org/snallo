@@ -128,7 +128,7 @@ class Core(env: Env):
       for invite <- openInvite(state, code).toRight(BadInvite) yield
         val info = invite.inviteFor match
           case InviteFor.Person(_, by, leaf) => InviteInfo.ForPerson(by.flatMap(nameOf), leaf.flatMap(pathOf))
-          case InviteFor.Group(by, leaf, _)  => InviteInfo.ForPerson(nameOf(by), pathOf(leaf))
+          case InviteFor.Group(by, leaf, _, _)  => InviteInfo.ForPerson(nameOf(by), pathOf(leaf))
           case InviteFor.NewClient(snallian) => InviteInfo.ForClient(nameOf(snallian).getOrElse(""))
         (state, Vector(Send(from, ToClient.InviteFound(code, info))))
 
@@ -143,7 +143,7 @@ class Core(env: Env):
         val (last, sent) = signedIn(next, from, client)
         Right((last, saved ++ sent))
       case InviteFor.Person(_, invitedBy, joined) => joinAsNew(state, from, codeHash, clientId, invitedBy, joined, key, profile)
-      case InviteFor.Group(invitedBy, joined, _) => joinAsNew(state, from, codeHash, clientId, Some(invitedBy), Some(joined), key, profile)
+      case InviteFor.Group(invitedBy, joined, _, _) => joinAsNew(state, from, codeHash, clientId, Some(invitedBy), Some(joined), key, profile)
 
   private def joinAsNew(
     state: State, from: ConnectionId, codeHash: String, clientId: ClientId, invitedBy: Option[SnallianId], joined: Option[LeafId],
@@ -177,8 +177,8 @@ class Core(env: Env):
   /** None if there is no link for a group, or if it is too old. */
   private def groupInvite(state: State, leaf: LeafId): Option[GroupInvite] =
     state.registry.groupInvite(leaf).map(_._2).collect:
-      case invite @ OpenInvite(InviteFor.Group(_, _, maxNbrOfPeople), _, nbrOfJoined) if env.now().value <= invite.until.value =>
-        GroupInvite(maxNbrOfPeople, nbrOfJoined, invite.until)
+      case invite @ OpenInvite(InviteFor.Group(_, _, maxNbrOfPeople, Some(code)), _, nbrOfJoined) if env.now().value <= invite.until.value =>
+        GroupInvite(code, maxNbrOfPeople, nbrOfJoined, invite.until)
 
   /** Only the one who can invite gets to know this. */
   private def tellAboutGroup(state: State, leafId: LeafId): Vector[Effect] =
@@ -209,7 +209,7 @@ class Core(env: Env):
             invite <- openInvite(state, code).toRight(BadInvite)
             leaf   <- invite.inviteFor match
               case InviteFor.Person(_, _, Some(leaf)) => Right(leaf)
-              case InviteFor.Group(_, leaf, _)        => Right(leaf)
+              case InviteFor.Group(_, leaf, _, _)     => Right(leaf)
               case _                                  => Left(NotAllowed)
           yield seen(state, snallian, leaf) match
             case Right(known) => (state, Vector(Send(from, ToClient.LeafChanged(known)))) // already a member, so the link is not used up
@@ -246,8 +246,9 @@ class Core(env: Env):
             _    <- check(maxNbrOfPeople >= 1 && maxNbrOfPeople <= Protocol.MaxNbrInGroup, BadMessage)
           yield
             val (closed, saved) = closeGroupInvite(state, leafId)
-            val (next, sent) = sendInvite(closed, from, leaf.path.text, InviteFor.Group(snallian, leafId, maxNbrOfPeople))
-            (next, saved ++ sent ++ tellAboutGroup(next, leafId))
+            val code = newCode()
+            val (next, created) = inviteWith(closed, code, InviteFor.Group(snallian, leafId, maxNbrOfPeople, Some(code)))
+            (next, saved ++ created ++ (Send(from, ToClient.Invited(leaf.path.text, code)) +: tellAboutGroup(next, leafId)))
 
       case CloseGroupInvite(leafId) =>
         orFailed(state, from):
@@ -340,12 +341,19 @@ class Core(env: Env):
 
   /** A new invitation. The code is not kept anywhere, so this is the only chance to pass it on. */
   def invite(state: State, inviteFor: InviteFor): (State, Vector[Effect], InviteCode) =
-    val code = InviteCode(env.newSecret())
-    val (next, saved) = change(state, Change.InviteCreated(env.hash(code), inviteFor, env.now()))
+    val code = newCode()
+    val (next, saved) = inviteWith(state, code, inviteFor)
     (next, saved, code)
 
-  /** The Snallian can then create leaves in this branch. */
+  private def newCode(): InviteCode = InviteCode(env.newSecret())
+
+  private def inviteWith(state: State, code: InviteCode, inviteFor: InviteFor): Result =
+    change(state, Change.InviteCreated(env.hash(code), inviteFor, env.now()))
+
+  /** The Snallian can then create leaves in this branch, and the owner before, if any, cannot. */
   def giveTopBranch(state: State, branch: Path, owner: SnallianId): Result = change(state, Change.TopBranchGiven(branch, owner, env.now()))
+
+  def takeBackTopBranch(state: State, branch: Path): Result = change(state, Change.TopBranchTakenBack(branch, env.now()))
 
   /** A channel that belongs to snallo itself. */
   def createForEveryone(state: State, path: Path): Result =

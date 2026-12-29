@@ -91,6 +91,7 @@ trait Texts:
   def groupLink: String
   def groupLinkHow(maxNbrOfPeople: Int): String
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String): String
+  def showLink: String
   def closeLink: String
   def clientLink: String
   def clientLinkHow: String
@@ -191,9 +192,10 @@ object EnglishTexts extends Texts:
   val createGroupLink = "Create link for a group"
   val groupLink       = "Link for a group"
   def groupLinkHow(maxNbrOfPeople: Int) =
-    s"Send it only to the group, for example by mail. Up to $maxNbrOfPeople can join with it, within ${Protocol.InviteDays} days. Whoever has the link can get in, so do not put it on a web page. It is not shown again, but you can close it among the members."
+    s"Send it only to the group, for example by mail. Up to $maxNbrOfPeople can join with it, within ${Protocol.InviteDays} days. Whoever has the link can get in, so do not put it on a web page. You can see it again and close it under Members."
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined of $maxNbrOfPeople have joined with the link. It works until $until."
+  val showLink      = "Show the link"
   val closeLink     = "Close the link"
   val clientLink    = "Link for one more client"
   val clientLinkHow = s"Open it in another web browser where you want to use snallo, for example on your phone. It works once, within ${Protocol.InviteDays} days. Do not give it to anyone else: whoever opens it gets in as you."
@@ -307,9 +309,10 @@ object SwedishTexts extends Texts:
   val createGroupLink = "Skapa länk till en grupp"
   val groupLink       = "Länk till en grupp"
   def groupLinkHow(maxNbrOfPeople: Int) =
-    s"Skicka den bara till gruppen, till exempel med mejl. Högst $maxNbrOfPeople kan gå med via den, inom ${Protocol.InviteDays} dagar. Den som har länken kommer in, så lägg inte ut den på en webbsida. Den visas inte igen, men du kan stänga den bland medlemmarna."
+    s"Skicka den bara till gruppen, till exempel med mejl. Högst $maxNbrOfPeople kan gå med via den, inom ${Protocol.InviteDays} dagar. Den som har länken kommer in, så lägg inte ut den på en webbsida. Du kan se den igen och stänga den under Medlemmar."
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined av $maxNbrOfPeople har gått med via länken. Den fungerar till och med $until."
+  val showLink      = "Visa länken"
   val closeLink     = "Stäng länken"
   val clientLink    = "Länk till en klient till"
   val clientLinkHow = s"Öppna den i en annan webbläsare där du vill använda snallo, till exempel i telefonen. Den fungerar en gång, inom ${Protocol.InviteDays} dagar. Ge den inte till någon annan: den som öppnar den kommer in som du."

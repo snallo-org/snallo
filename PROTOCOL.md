@@ -66,7 +66,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
 | `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member. |
 | `Invited` | `name`, `code` | Answer to `Invite`, `InviteGroup` and `InviteClient`: who it is for (the path of the leaf for a group), and the code to put in the link. |
-| `GroupInviteChanged` | `leaf`, `invite` | The invitation for a group: how many can join, how many have joined, and the last time it works. Null if there is none. Only sent to the owner of the leaf. |
+| `GroupInviteChanged` | `leaf`, `invite` | The invitation for a group: its code, how many can join, how many have joined, and the last time it works. Null if there is none. Only sent to the owner of the leaf. |
 | `Entries` | `leaf`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the leaf. |
 | `MarkedRead` | `leaf`, `nr` | How far you have read. Sent to all your clients, and to nobody else. |
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
@@ -80,7 +80,7 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
-{"type":"GroupInviteChanged","leaf":"c1","invite":{"maxNbrOfPeople":40,"nbrOfJoined":3,"until":1798646400000}}
+{"type":"GroupInviteChanged","leaf":"c1","invite":{"code":"kX3v","maxNbrOfPeople":40,"nbrOfJoined":3,"until":1798646400000}}
 {"type":"GroupInviteChanged","leaf":"c1","invite":null}
 {"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
 {"type":"MarkedRead","leaf":"c1","nr":42}

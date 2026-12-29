@@ -5,9 +5,8 @@ import snallo.Json.{ReadWriter, given}
 
 /** Saves what the core wants to have saved, and restores the state when the server starts. */
 class StateStore(store: EventStore):
-  import StateStore.given
+  import StateStore.{registryAfter, registryLog, given}
 
-  private val registryLog = "registry"
   private val bookmarkLog = "bookmarks"
   private def leafLog(id: LeafId): String = s"leaf-${id.value}"
 
@@ -15,7 +14,7 @@ class StateStore(store: EventStore):
   def load(): Either[String, State] =
     for
       changes <- store.readAll[Change](registryLog)
-      registry = changes.foldLeft(Registry())(_.updated(_))
+      registry = registryAfter(changes)
       logs    <- EventStore.allOrFirstProblem(registry.leaves.keys.toVector.map(id => loadLog(id).map(id -> _)))
       moved   <- store.readAll[BookmarkMoved](bookmarkLog)
     yield moved.foldLeft(State(registry, logs.toMap))(withBookmark)
@@ -42,6 +41,14 @@ class StateStore(store: EventStore):
 
 /** How changes are written on disk. As in the protocol, names in the code are names in the files. */
 object StateStore:
+  private val registryLog = "registry"
+
+  private def registryAfter(changes: Vector[Change]): Registry = changes.foldLeft(Registry())(_.updated(_))
+
+  /** The registry as it is now, also while a server is running. It changes nothing. */
+  def peekRegistry(dir: java.nio.file.Path): Either[String, Registry] =
+    EventStore.peek[Change](dir, registryLog).map(registryAfter)
+
   given ReadWriter[Client]    = ReadWriter.derived
   given ReadWriter[InviteFor] = ReadWriter.derived
   given ReadWriter[Change]    = ReadWriter.derived

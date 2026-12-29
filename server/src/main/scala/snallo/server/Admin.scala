@@ -48,6 +48,33 @@ class Admin(store: StateStore, env: Env):
       save(effects)
       branch
 
+  /** The Snallian gets a branch that someone else has now. Those who own channels there still do. */
+  def moveBranch(name: String, userId: String): Either[String, Path] =
+    for
+      state          <- store.load()
+      (branch, _)    <- findBranch(name, state.registry)
+      owner          <- find(UserId(userId), state.registry.snallians.values.toSeq)
+    yield
+      val (_, effects) = core.giveTopBranch(state, branch, owner.id)
+      save(effects)
+      branch
+
+  /** Only if nothing has been created there. */
+  def takeBranch(name: String): Either[String, Path] =
+    for
+      state       <- store.load()
+      (branch, _) <- findBranch(name, state.registry)
+      nbrOfLeaves = state.registry.nbrOfLeavesIn(branch)
+      _           <- Either.cond(nbrOfLeaves == 0, (), s"${branch.text} is not empty. Channels there: $nbrOfLeaves")
+    yield
+      val (_, effects) = core.takeBackTopBranch(state, branch)
+      save(effects)
+      branch
+
+  private def findBranch(name: String, registry: Registry): Either[String, (Path, TopBranch)] =
+    val branch = Path(name)
+    registry.topBranches.get(branch).map(branch -> _).toRight(s"Nobody has been given ${branch.text}. There are: ${registry.topBranches.keys.map(_.text).toSeq.sorted.mkString(", ")}")
+
   private def find(userId: UserId, snallians: Seq[Snallian]): Either[String, Snallian] =
     snallians.find(_.userId == userId)
       .toRight(s"No Snallian has the userid ${userId.value}. There are: ${snallians.map(_.userId.value).sorted.mkString(", ")}")
@@ -61,3 +88,11 @@ class Admin(store: StateStore, env: Env):
     effects.foreach:
       case Effect.SaveChange(change) => store.save(change)
       case other                     => throw IllegalStateException(s"unexpected: $other")
+
+object Admin:
+  /** One line for each top branch: its path, the userid of the owner, since when, and how many channels there are. */
+  def describeBranches(registry: Registry): Seq[String] =
+    registry.topBranches.toSeq.sortBy((branch, _) => branch.text).map: (branch, top) =>
+      val owner = registry.snallians.get(top.owner).fold("?")(_.userId.value)
+      val since = java.time.Instant.ofEpochMilli(top.since.value).atZone(java.time.ZoneOffset.UTC).toLocalDate
+      s"${branch.text}  owner: $owner  since: $since  channels: ${registry.nbrOfLeavesIn(branch)}"

@@ -260,6 +260,8 @@ class CoreSuite extends munit.FunSuite:
     val (first, second) = (newLink(), newLink())
     isFailed(f.answers(bo, ToServer.LookAtInvite(first)), BadInvite)
     assertEquals(f.answers(bo, ToServer.LookAtInvite(second)).size, 1)
+    // The owner can see the link again, also after a restart.
+    assertEquals(f.restored.groupInvite(family).map(_._2.inviteFor), Some(InviteFor.Group(f.state.registry.leaves(family).owner.get, family, 40, Some(second))))
     assertEquals(f.answers(alma, ToServer.CloseGroupInvite(family)), Vector(ToClient.GroupInviteChanged(family, None)))
     isFailed(f.answers(bo, ToServer.JoinLeaf(second)), BadInvite)
     val me = f.state.registry.leaves.values.find(l => l.path.text == "/snallian/alma/me").get.id
@@ -276,6 +278,7 @@ class CoreSuite extends munit.FunSuite:
     f.giveTopBranch(Path("friends"), almaIn.snallian)
     isFailed(f.answers(bo, ToServer.CreateLeaf(path, LeafType.Channel)), NotAllowed)
     val all = f.create(alma, path.text)
+    assertEquals(f.state.registry.nbrOfLeavesIn(Path("friends")), 1)
     isFailed(f.answers(bo, ToServer.ReadLatest(all, 1)), UnknownLeaf)
     assertEquals(f.state.registry.branchesOf(f.state.registry.snallians(almaIn.snallian)).map(_.text), Seq("/snallian/alma", "/friends"))
     assertEquals(f.restored, f.state.registry)

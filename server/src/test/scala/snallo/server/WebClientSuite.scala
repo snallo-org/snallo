@@ -163,6 +163,8 @@ class WebClientSuite extends BrowserSuite:
     alma.savePicture("group-link")
     val link = takeLink(alma)
     alma.waitForText("0 av 40 har gått med")
+    alma.click(".group .show-link")
+    assertEquals(takeLink(alma), link)
 
     val cia = browser.newClient(390, 844, isPhone = true).open(link)
     cia.waitForText("Alma invites you to /runtbord/alla")
@@ -177,7 +179,7 @@ class WebClientSuite extends BrowserSuite:
     for tab <- Seq(alma, cia) do waitForTexts(tab, "Gott nytt år!")
     alma.waitForText("2 av 40 har gått med")
     alma.savePicture("group-wide")
-    alma.click(".group button")
+    alma.click(".group .close-link")
     alma.waitFor("!!document.querySelector('.group input')")
     browser.newClient(390, 844).open(link).waitForText("This link cannot be used")
     waitForTexts(cia, "Gott nytt år!")

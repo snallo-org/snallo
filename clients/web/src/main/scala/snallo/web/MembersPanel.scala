@@ -81,8 +81,9 @@ class MembersPanel(state: Signal[ClientState], language: Language, tell: Input =
         if !isOpen then groupForm(leaf)
         else div(
           p(child.text <-- open.map(_.fold("")(g => texts.groupStatus(g.nbrOfJoined, g.maxNbrOfPeople, date(g.until))))),
+          button(cls := "show-link", tpe := "button", texts.showLink, onClick --> (_ => tell(Input.ShowGroupInvite(leaf)))),
           button(
-            tpe := "button", texts.closeLink,
+            cls := "close-link", tpe := "button", texts.closeLink,
             disabled <-- state.map(!_.isOnline).distinct,
             onClick --> (_ => tell(Input.CloseGroupInvite(leaf))),
           ),

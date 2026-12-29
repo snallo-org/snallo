@@ -10,9 +10,12 @@ object Main:
       |  invite-admin <name>    print an invitation link for the first Snallian, or for someone else that no Snallian invites
       |  invite-client <userid> print an invitation link for a new client of a Snallian
       |  give-branch <name> <userid>  give a Snallian a branch at the top, such as /friends, to create channels in
-      |  try-mail <address>     send a test mail, also while the server is running
+      |  move-branch <name> <userid>  give the branch to another Snallian. Channels there keep their owners
+      |  take-branch <name>     take the branch back, if there are no channels in it
+      |  list-branches          list the branches that have been given, and their owners
+      |  try-mail <address>     send a test mail
       |
-      |Stop the server before using the commands that print a link or give a branch. Settings are read from the given file, or from snallo.conf in the
+      |Stop the server first, except for the last two. Settings are read from the given file, or from snallo.conf in the
       |current directory if there is one. All settings and their default values are in snallo.conf.example.""".stripMargin
 
   def main(args: Array[String]): Unit =
@@ -39,11 +42,24 @@ object Main:
       case Seq("invite-client", id)   => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteClient(id)))
       case Seq("give-branch", name, id) => withStore: (_, store) =>
         Admin(store, RealEnv).giveBranch(name, id).map(b => println(s"$id can now create channels in ${b.text}"))
+      case Seq("move-branch", name, id) => withStore: (_, store) =>
+        Admin(store, RealEnv).moveBranch(name, id).map(b => println(s"$id can now create channels in ${b.text}, and nobody else can"))
+      case Seq("take-branch", name)   => withStore: (_, store) =>
+        Admin(store, RealEnv).takeBranch(name).map(b => println(s"Nobody has ${b.text} now"))
+      case Seq("list-branches")       => listBranches(configFile)
       case Seq("try-mail", address)   => tryMail(configFile, address)
       case _                          => Left(usage)
 
   private def printLink(config: Config, code: Either[String, snallo.InviteCode]): Either[String, Unit] =
     code.map(c => println(s"This link works once:\n${config.inviteLink(c)}"))
+
+  private def listBranches(configFile: Option[java.nio.file.Path]): Either[String, Unit] =
+    for
+      config   <- Config.load(configFile)
+      registry <- StateStore.peekRegistry(config.dataDir)
+    yield
+      val lines = Admin.describeBranches(registry)
+      println(if lines.isEmpty then "No branches have been given." else lines.mkString("\n"))
 
   private def tryMail(configFile: Option[java.nio.file.Path], address: String): Either[String, Unit] =
     for

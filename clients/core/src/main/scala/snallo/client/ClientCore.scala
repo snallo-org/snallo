@@ -39,6 +39,8 @@ enum Input:
   case DeclineOffer
   case Invite(leaf: LeafId, name: String)
   case InviteGroup(leaf: LeafId, maxNbrOfPeople: Int)
+  /** Show the link for a group again. */
+  case ShowGroupInvite(leaf: LeafId)
   case CloseGroupInvite(leaf: LeafId)
   case InviteClient(snallian: SnallianId)
   case CloseInvitation
@@ -162,6 +164,9 @@ object ClientCore:
     case Input.Invite(leaf, name)     => askForInvitation(state, now, Invitee.Person(name), ToServer.Invite(leaf, name))
     case Input.InviteClient(snallian) => askForInvitation(state, now, Invitee.OwnClient, ToServer.InviteClient(snallian))
     case Input.InviteGroup(leaf, max) => askForInvitation(state, now, Invitee.Group(max), ToServer.InviteGroup(leaf, max))
+    case Input.ShowGroupInvite(leaf) =>
+      val shown = state.groupInvites.get(leaf).map(g => Invitation(Invitee.Group(g.maxNbrOfPeople), g.code))
+      (state.copy(invitation = shown), Vector.empty)
     case Input.CloseGroupInvite(leaf) =>
       if state.isOnline then ask(state, now, ToServer.CloseGroupInvite(leaf)) else (state, Vector.empty)
     case Input.CloseInvitation        => (state.copy(invitation = None), Vector.empty)

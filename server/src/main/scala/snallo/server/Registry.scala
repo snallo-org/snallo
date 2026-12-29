@@ -11,8 +11,10 @@ enum InviteFor:
     * @param leaf nothing if the person is only invited to snallo
     */
   case Person(name: String, invitedBy: Option[SnallianId], leaf: Option[LeafId])
-  /** A link that many can use. There is at most one for each leaf. */
-  case Group(invitedBy: SnallianId, leaf: LeafId, maxNbrOfPeople: Int)
+  /** A link that many can use. There is at most one for each leaf.
+    * @param code kept so that the owner can see the link again. The very first ones were made without it.
+    */
+  case Group(invitedBy: SnallianId, leaf: LeafId, maxNbrOfPeople: Int, code: Option[InviteCode] = None)
   case NewClient(snallian: SnallianId)
 
 /** An invitation that has not been used, or that is for a group, and when it was created. */
@@ -23,11 +25,11 @@ case class OpenInvite(inviteFor: InviteFor, at: Millis, nbrOfJoined: Int = 0):
   def canBeUsed(now: Millis): Boolean = now.value <= until.value && !isFull
 
   private def isFull: Boolean = inviteFor match
-    case InviteFor.Group(_, _, maxNbrOfPeople) => nbrOfJoined >= maxNbrOfPeople
+    case InviteFor.Group(_, _, maxNbrOfPeople, _) => nbrOfJoined >= maxNbrOfPeople
     case _                                     => false
 
 /** Something that has changed among Snallians, clients, invitations and leaves. This is what is stored on disk.
-  * The code of an invitation is never stored, only a hash of it.
+  * The code of an invitation is not stored, only a hash of it, except for a group.
   */
 enum Change:
   case LeafCreated(leaf: Leaf, at: Millis)
@@ -41,7 +43,11 @@ enum Change:
   case MemberJoined(codeHash: String, leaf: LeafId, snallian: SnallianId, at: Millis)
   case ClientJoined(codeHash: String, client: Client, at: Millis)
   case InviteClosed(codeHash: String, at: Millis)
+  /** Also when it gets a new owner. */
   case TopBranchGiven(branch: Path, owner: SnallianId, at: Millis)
+  case TopBranchTakenBack(branch: Path, at: Millis)
+
+case class TopBranch(owner: SnallianId, since: Millis)
 
 /** The Snallians, clients, invitations and leaves that all changes so far have led to. */
 case class Registry(
@@ -50,7 +56,7 @@ case class Registry(
   clients: Map[ClientId, Client] = Map.empty,
   openInvites: Map[String, OpenInvite] = Map.empty,
   usedInvites: Map[String, Set[ClientId]] = Map.empty, // only those that let a client in
-  topBranches: Map[Path, SnallianId] = Map.empty,      // only those that someone has been given
+  topBranches: Map[Path, TopBranch] = Map.empty,       // only those that someone has been given
   leaves: Map[LeafId, Leaf] = Map.empty,
 ):
   import Change.*
@@ -68,7 +74,8 @@ case class Registry(
       withUsed(codeHash).withMember(Some(leaf), snallian)
     case ClientJoined(codeHash, client, _) => withClient(codeHash, client)
     case InviteClosed(codeHash, _)         => copy(openInvites = openInvites - codeHash)
-    case TopBranchGiven(branch, owner, _)  => copy(topBranches = topBranches + (branch -> owner))
+    case TopBranchGiven(branch, owner, at) => copy(topBranches = topBranches + (branch -> TopBranch(owner, at)))
+    case TopBranchTakenBack(branch, _)     => copy(topBranches = topBranches - branch)
 
   /** An invitation for one person cannot be used again. One for a group is kept, also when it is full. */
   private def withUsed(codeHash: String): Registry = openInvites.get(codeHash) match
@@ -101,12 +108,14 @@ case class Registry(
   /** The link for a group to join this leaf, with the hash of its code. */
   def groupInvite(leaf: LeafId): Option[(String, OpenInvite)] =
     openInvites.find((_, invite) => invite.inviteFor match
-      case InviteFor.Group(_, l, _) => l == leaf
+      case InviteFor.Group(_, l, _, _) => l == leaf
       case _                        => false
     )
 
   /** Where the Snallian can create leaves. */
   def branchesOf(snallian: Snallian): Seq[Path] =
-    Tree.home(snallian.userId) +: topBranches.collect { case (branch, owner) if owner == snallian.id => branch }.toSeq.sortBy(_.text)
+    Tree.home(snallian.userId) +: topBranches.collect { case (branch, TopBranch(owner, _)) if owner == snallian.id => branch }.toSeq.sortBy(_.text)
+
+  def nbrOfLeavesIn(branch: Path): Int = leaves.values.count(_.path.isIn(branch))
 
   def nbrOfLeavesOwnedBy(snallian: SnallianId): Int = leaves.values.count(_.owner.contains(snallian))

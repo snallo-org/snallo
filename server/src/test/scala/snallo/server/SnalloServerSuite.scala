@@ -340,6 +340,26 @@ class SnalloServerSuite extends munit.FunSuite:
     assertEquals(give("friends", "alma"), Right(snallo.Path("friends")))
     assert(give("friends", "alma").isLeft)
 
+  directories.test("topBranch: a branch can be moved and taken back, and listed also while the server is running"): dir =>
+    val (almasCode, bosCode) = (inviteAdmin(dir, "Alma"), inviteAdmin(dir, "Bo"))
+    withServer(dir): port =>
+      Client(port).accept(almasCode, TestClient())
+      Client(port).accept(bosCode, TestClient(), "Bo")
+    def admin[A](use: Admin => Either[String, A]) =
+      val eventStore = EventStore.open(dir).orFail
+      try use(Admin(StateStore(eventStore), RealEnv)) finally eventStore.close()
+    def list() = Admin.describeBranches(StateStore.peekRegistry(dir).orFail).map(_.replaceAll("since: [0-9-]{10}", "since: x"))
+    assertEquals(list(), Seq.empty)
+    for name <- Seq("friends", "football") do admin(_.giveBranch(name, "alma")).orFail
+    assert(admin(_.moveBranch("other", "bo")).isLeft)
+    assert(admin(_.moveBranch("friends", "nobody")).isLeft)
+    admin(_.moveBranch("friends", "bo")).orFail
+    withServer(dir)(_ => assertEquals(list(), Seq("/football  owner: alma  since: x  channels: 0", "/friends  owner: bo  since: x  channels: 0")))
+    admin(_.takeBranch("football")).orFail
+    assert(admin(_.takeBranch("football")).isLeft)
+    java.nio.file.Files.writeString(dir.resolve("registry.jsonl"), "{\"half", java.nio.file.StandardOpenOption.APPEND)
+    assertEquals(list(), Seq("/friends  owner: bo  since: x  channels: 0"))
+
   directories.test("createAndRead: snalls can be read as the latest, after and before a number"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
