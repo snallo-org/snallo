@@ -24,15 +24,19 @@ someone has committed since; read `git log` too.
 - After that: English and Swedish, and a gear at the top right with settings, where the user chooses language. Built and tested
   in Chrome on 2026-12-29, but not deployed. The founder has not looked at the Swedish texts yet.
 - The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
-  arrived at two other providers. Nothing in snallo uses it yet. It is meant for confirming accounts, without passwords.
-- Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers use it. How it is deployed is not in
+  arrived in the inbox at two other providers. Nothing in snallo uses it yet. It is meant for confirming accounts, without passwords.
+- The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md. This
+  changed the protocol (version 2) and what is stored. **This version cannot read data from 17c1d65**: it has to start with an
+  empty data directory and new invitations, which the founder has approved. A web browser that has used the old version can join again.
+- Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers have tried it. How it is deployed is not in
   this repo.
 
 ## Next
 
-1. New terms, in the table at [snallo.org](https://snallo.org/#words). The code still has the old ones: `Device` becomes `Client`,
-   `Member` is split into `Snallian` (has an account) and `Member` (of a channel), and a message becomes a `Snall`. The data of
-   alpha may be thrown away. After that: channels with owners, and then accounts.
+1. Channels, see `channelOwner`, `channelKinds` and `namedRoles` in snallo-reqt: a Snallian creates a channel and owns it, a channel is
+   Open or Private, and an invitation belongs to a channel. `Member` then comes back as what ties a Snallian to a channel.
+   The tree (`Branch`, `Leaf`, `LeafType`, with `Channel` as the first type) is built at the same time. After that: accounts,
+   confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
 3. Collect what the first testers think, and decide with the founder what to change.
 4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
@@ -45,16 +49,16 @@ someone has committed since; read `git log` too.
   Web Crypto only works over HTTPS or on localhost.
 - The invitation code comes after `#invite=` in the address. Remove it from the address bar when it has been used.
 - After `Failed` during sign-in the challenge is used up: send `Hello` again.
-- A device that comes back asks with `ReadAfter` from the last number it has, until it has reached `lastNr`.
+- A client that comes back asks with `ReadAfter` from the last number it has, until it has reached `lastNr`.
 - The newest Laminar on Maven was a milestone (18.0.0-M5) on 2026-12-23. We use the newest stable version.
 - `main.js` is 330 kB zipped. The Closure compiler makes it 190 kB, but Scala.js is about to drop the support for it.
 - On an iPhone, a page on the home screen may have a storage of its own, or open in another browser. Then it needs a link
-  of its own, from Add device.
+  of its own, from Add client.
 
 ## Not decided or not done
 
 - Dialogs in the web client do not keep the keyboard focus inside.
-- Withdrawing a device that has been lost or stolen.
+- Withdrawing a client that has been lost or stolen.
 - A limit for the number of connections in total. There is one for each address.
 - Protection against accidental renaming in `Change`, which is stored on disk.
 - `Json.scala` is not in safe mode: the macro of uPickle 4.4.3 throws a `MatchError` there (`macros.scala:480`).
