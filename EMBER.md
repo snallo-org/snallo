@@ -28,8 +28,7 @@ someone has committed since; read `git log` too.
   address" in PROTOCOL.md. The other clients are told when one is added. Deployed 2026-12-29, and tried by the founder with
   real mail: both the code and the link worked. Without `mail.*` in the settings it is hidden.
 - A link that is opened inside a chat app, such as Discord on an iPhone, may end up in the web browser of that app, which has a storage of its own. So
-  the page for a link starts with how to copy it, and the first page has a place to paste it (`InviteLink.scala`). **Not deployed yet**, planned for
-  2026-12-30, before the friends are invited.
+  the page for a link starts with how to copy it, and the first page has a place to paste it (`InviteLink.scala`). Not tried in such an app yet.
 - The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
 - The first part of the Snallo Tree is built: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
@@ -38,7 +37,7 @@ someone has committed since; read `git log` too.
   `give-branch`, `move-branch`, `take-branch` and `list-branches` are for top branches, such as `/friends`. 
 - Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
-- **Version 90faa42 runs at `app.snallo.org` since 2026-12-29**, with all of the above. There is real data since that evening, so what is stored has to be readable by the next version.
+- **Version 6e40118 runs at `app.snallo.org` since 2026-12-29**, with all of the above. There is real data since that evening, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
 ## Next
