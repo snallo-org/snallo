@@ -25,8 +25,11 @@ someone has committed since; read `git log` too.
 - The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
   arrived in the inbox at two other providers.
 - A Snallian can give a mail address in the settings, which is not required, and get a link by mail after having lost all clients. See "Mail
-  address" in PROTOCOL.md. The other clients are told when one is added. Deployed 2026-12-29, and not yet tried with
-  real mail from the web client. Without `mail.*` in the settings it is hidden.
+  address" in PROTOCOL.md. The other clients are told when one is added. Deployed 2026-12-29, and tried by the founder with
+  real mail: both the code and the link worked. Without `mail.*` in the settings it is hidden.
+- A link that is opened inside a chat app, such as Discord on an iPhone, may end up in the web browser of that app, which has a storage of its own. So
+  the page for a link starts with how to copy it, and the first page has a place to paste it (`InviteLink.scala`). **Not deployed yet**, planned for
+  2026-12-30, before the friends are invited.
 - The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
 - The first part of the Snallo Tree is built: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
@@ -64,8 +67,6 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
-- An invitation link that is opened inside a chat app, such as Discord on an iPhone, may end up in the web browser of that app, which has a storage of
-  its own. The link is then used there. Proposed: a place to paste a link on the first page, so that one can start in the right web browser.
 - Notifications when snallo is not open, and marking a snall as unread.
 - The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
 - A channel cannot be renamed, moved or deleted, and a member cannot leave or be removed.
