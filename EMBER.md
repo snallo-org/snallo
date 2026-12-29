@@ -29,8 +29,8 @@ someone has committed since; read `git log` too.
 - The first part of the Snallo Tree is built and tested in Chrome, but not deployed: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
   See "The Snallo Tree" and "New to snallo" in PROTOCOL.md. The founder is trying it on localhost.
-- An owner can make one link that many can use to join a channel (`InviteFor.Group`), see how many have joined, and close it. The command
-  `give-branch` gives a Snallian a top branch, such as `/friends`. Built and tested in Chrome on 2026-12-29, not deployed.
+- An owner can make one link that many can use to join a channel (`InviteFor.Group`), see it again, see how many have joined, and close it. The commands
+  `give-branch`, `move-branch`, `take-branch` and `list-branches` are for top branches, such as `/friends`. Built and tested in Chrome on 2026-12-29, not deployed.
 - Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
 - **This version cannot read data from 17c1d65**: it has to start with an empty data directory and new invitations, which the
