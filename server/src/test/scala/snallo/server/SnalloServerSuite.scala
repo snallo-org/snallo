@@ -40,6 +40,19 @@ class SnalloServerSuite extends munit.FunSuite:
     def sendRaw(json: String): Unit = socket.sendText(json, true).get(5, TimeUnit.SECONDS)
     def send(message: ToServer): Unit = sendRaw(Json.encode(message))
     def nextRaw(): String = Option(received.poll(10, TimeUnit.SECONDS)).getOrElse(fail("no answer"))
+    /** Fails if something else comes first, or if the connection is still open after a while. The WebSocket of the JDK does not always
+      * notice that the server has closed the connection, if that happens right after a message. But then it cannot write for long.
+      */
+    def waitUntilClosed(): Unit =
+      def canWrite = try { socket.sendPing(ByteBuffer.allocate(0)).get(5, TimeUnit.SECONDS); true } catch case _: ExecutionException => false
+      val end = System.nanoTime() + 10_000_000_000L
+      var answer = Option(received.poll(500, TimeUnit.MILLISECONDS))
+      var isOpen = true
+      while answer.isEmpty && isOpen do
+        if System.nanoTime() > end then fail("still open")
+        isOpen = canWrite
+        answer = Option(received.poll(50, TimeUnit.MILLISECONDS))
+      assertEquals(answer.getOrElse("closed"), "closed")
     def next(): ToClient =
       val json = nextRaw()
       Json.decode[ToClient](json).getOrElse(fail(s"unexpected: $json"))
@@ -203,10 +216,10 @@ class SnalloServerSuite extends munit.FunSuite:
         assertEquals(alma.next(), ToClient.Failed(Reason.BadMessage, None))
       val eve = Client(port)
       eve.sendRaw("x" * (SnalloServer.MaxMessageBytes + 1))
-      assertEquals(eve.nextRaw(), "closed")
+      eve.waitUntilClosed()
       val mallory = Client(port)
       mallory.socket.sendBinary(ByteBuffer.wrap(Array[Byte](1, 2, 3)), true)
-      assertEquals(mallory.nextRaw(), "closed")
+      mallory.waitUntilClosed()
       assertEquals(texts(alma.write(snall(family, "last", "still here"))), Seq("still here"))
 
   directories.test("a quiet Snallian stays connected, but someone who does not sign in is disconnected"): dir =>
@@ -215,7 +228,7 @@ class SnalloServerSuite extends munit.FunSuite:
     withServer(dir, quick): port =>
       val (alma, eve) = (Client(port), Client(port))
       val family = helpIn(alma.accept(code, TestClient()))
-      assertEquals(eve.nextRaw(), "closed")
+      eve.waitUntilClosed()
       Thread.sleep(2500)
       assertEquals(texts(alma.write(snall(family, "1", "still here"))), Seq("still here"))
 
@@ -229,7 +242,7 @@ class SnalloServerSuite extends munit.FunSuite:
       Thread.sleep(2500)
       alma.isListening = true
       alma.socket.request(1)
-      assertEquals(alma.nextRaw(), "closed")
+      alma.waitUntilClosed()
 
   directories.test("smallFootprint: a Snallian who asks for much but does not read the answers gets no more of them"): dir =>
     val (code, code2) = (inviteAdmin(dir, "Alma"), inviteAdmin(dir, "Bo"))
@@ -275,7 +288,7 @@ class SnalloServerSuite extends munit.FunSuite:
       for _ <- 1 to 3 do
         val answer = eve.ask(ToServer.AcceptInvite(InviteCode("guess"), client.key, client.sign(eve.challenge()), None))
         assertEquals(answer, ToClient.Failed(Reason.BadInvite, None))
-      assertEquals(eve.nextRaw(), "closed")
+      eve.waitUntilClosed()
       assertEquals(status(Client(port, from = Some("2001:db8:1:2:ffff::9"))), 429) // the same home
       Client(port, from = Some("2001:db8:1:3::1")).challenge()
       invite(inside, create(inside, "/snallian/alma/family"), "Bo") // a Snallian who is in stays in
@@ -417,7 +430,7 @@ class SnalloServerSuite extends munit.FunSuite:
       val family = helpIn(alma.accept(code, TestClient()))
       isBroken = true
       eve.send(ToServer.Hello(Protocol.Version))
-      assertEquals(eve.nextRaw(), "closed")
+      eve.waitUntilClosed()
       assertEquals(problems.map(_.getMessage), Vector("a bug"))
       assertEquals(texts(alma.write(snall(family, "1", "still here"))), Seq("still here"))
       isBroken = false
