@@ -56,6 +56,7 @@ trait Texts:
   def refused(reason: Reason): (String, String)
   def status(link: Link): String
 
+  def goTo: String
   def choosePlace: String
   def unreadElsewhere: String
   def unread(nbr: Long): String
@@ -173,6 +174,7 @@ object EnglishTexts extends Texts:
     case _: Link.Offline => "Not connected. Trying again soon."
     case _               => "Connecting…"
 
+  val goTo           = "Go to:"
   val choosePlace    = "Where do you want to go?"
   val unreadElsewhere   = "Unread snalls in other channels"
   def unread(nbr: Long) = s"$nbr unread"
@@ -311,6 +313,7 @@ object SwedishTexts extends Texts:
     case _: Link.Offline => "Inte ansluten. Försöker snart igen."
     case _               => "Ansluter…"
 
+  val goTo           = "Gå till:"
   val choosePlace    = "Vart vill du gå?"
   val unreadElsewhere   = "Olästa snallar i andra kanaler"
   def unread(nbr: Long) = if nbr == 1 then "1 oläst" else s"$nbr olästa"

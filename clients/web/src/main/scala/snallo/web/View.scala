@@ -75,7 +75,7 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
       cls := "app",
       headerTag(
         cls := "top",
-        div(cls := "title", places.openButton, status),
+        div(cls := "title", div(cls := "go", span(cls := "go-to", texts.goTo), places.openButton), status),
         button(
           cls := "show-members", tpe := "button",
           child.text <-- isShowingMembers.signal.map(if _ then texts.backToChat else texts.members),

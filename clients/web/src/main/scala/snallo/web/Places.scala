@@ -14,7 +14,7 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
   def openButton: HtmlElement = button(
     cls := "place", tpe := "button",
     title := texts.choosePlace,
-    // The branch is cut off if there is not room for all of it.
+    // The branch is cut off if there is not room for all of it, and the name only when nothing is left of the branch.
     span(cls := "branch", child.text <-- current.map(_.fold("")(path => if path.branch.names.isEmpty then "/" else s"${path.branch.text}/"))),
     span(cls := "name", child.text <-- current.map(_.fold("")(_.name))),
     span(cls := "arrow", aria.hidden := true, "▾"),

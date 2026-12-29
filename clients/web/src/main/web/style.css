@@ -83,10 +83,12 @@ input, textarea, select {
   border-bottom: 1px solid var(--line);
 }
 .top .title { flex: 1; min-width: 0; display: flex; align-items: center; gap: .75rem; }
+.go { display: flex; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; }
+.go-to { flex: none; color: var(--muted); font-size: .9rem; }
 .place { display: flex; align-items: center; gap: .1rem; min-width: 0; max-width: 100%; padding: 0 .75rem; }
 .branch { color: var(--muted); }
-.place .branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.place .name { flex: none; max-width: calc(100% - 5rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .branch { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name { font-weight: 600; }
 .arrow { flex: none; margin-left: .35rem; color: var(--muted); }
 .dot { flex: none; display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; background: var(--accent); }
