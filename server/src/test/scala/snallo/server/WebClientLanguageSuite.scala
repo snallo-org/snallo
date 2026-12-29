@@ -30,6 +30,7 @@ class WebClientLanguageSuite extends BrowserSuite:
 
     alma.reload()
     alma.waitForText("Welcome to snallo")
+    alma.write(".join input[name=name]", "Alma")
     alma.click(".front button.main")
     alma.waitForText("Connected")
     say(alma, "hej")

@@ -6,19 +6,23 @@ import snallo.*
 /** Identifies a connection for as long as the server runs. */
 case class ConnectionId(nr: Long)
 
-/** What the server knows about a connection. It is signed in when `client` is defined. */
-case class Connection(challenge: Option[Challenge] = None, client: Option[Client] = None)
+/** What the server knows about a connection. It is signed in when `client` is defined.
+  * @param hasInvite has shown an invitation that can be used
+  */
+case class Connection(challenge: Option[Challenge] = None, client: Option[Client] = None, hasInvite: Boolean = false):
+  /** Someone with an invitation may need some time to choose a name. */
+  def mayStay: Boolean = client.isDefined || hasInvite
 
 case class State(
   registry: Registry = Registry(),
-  logs: Map[ChannelId, EventLog] = Map.empty,
+  logs: Map[LeafId, EventLog] = Map.empty, // one for each leaf in the registry
   connections: Map[ConnectionId, Connection] = Map.empty,
 )
 
 /** What has to be done after a message, in this order. */
 enum Effect:
   case SaveChange(change: Change)
-  case SaveEntry(channel: ChannelId, entry: Entry)
+  case SaveEntry(leaf: LeafId, entry: Entry)
   case Send(to: ConnectionId, message: ToClient)
   case Close(connection: ConnectionId)
 
@@ -47,25 +51,37 @@ class Core(env: Env):
     state.connections.get(from) match
       case None => (state, Vector.empty) // it has just been closed
       case Some(connection) => (message, connection.client) match
-        case (None, _)                    => failed(state, from, BadMessage)
-        case (Some(m), None)              => beforeSignIn(state, from, connection, m)
-        case (Some(m), Some(client))      => afterSignIn(state, from, client.snallian, m)
+        case (None, _)               => failed(state, from, BadMessage)
+        case (Some(m), None)         => beforeSignIn(state, from, connection, m)
+        case (Some(m), Some(client)) => afterSignIn(state, from, client.snallian, m)
 
   private def beforeSignIn(state: State, from: ConnectionId, connection: Connection, message: ToServer): Result =
     import ToServer.*
     // A challenge can only be used once, whether the attempt succeeds or not.
-    val used = withConnection(state, from, Connection())
+    val used = withConnection(state, from, connection.copy(challenge = None))
     (message, connection.challenge) match
       case (Hello(Protocol.Version), _) =>
         val challenge = Challenge(env.newSecret())
-        val next = withConnection(state, from, Connection(challenge = Some(challenge)))
+        val next = withConnection(state, from, connection.copy(challenge = Some(challenge)))
         (next, Vector(Send(from, ToClient.Welcome(Protocol.Version, challenge))))
 
       case (Hello(_), _) =>
         val (next, effects) = failed(state, from, WrongVersion)
         (next, effects :+ Close(from))
 
-      case (AcceptInvite(code, key, signature), Some(challenge)) =>
+      case (LookAtInvite(code), Some(_)) =>
+        val (next, effects) = lookAtInvite(state, from, code)
+        (withConnection(next, from, connection.copy(hasInvite = connection.hasInvite || openInvite(state, code).isDefined)), effects)
+
+      // Only for those who have an invitation, so that strangers cannot find out who is here.
+      case (CheckUserId(code, userId), Some(_)) =>
+        orFailed(state, from):
+          for
+            _ <- openInvite(state, code).toRight(BadInvite)
+            _ <- check(Path.isNameOk(userId.value), BadUserId)
+          yield (state, Vector(Send(from, ToClient.UserIdChecked(userId, UserId.firstFree(userId, state.registry.isTaken)))))
+
+      case (AcceptInvite(code, key, signature, profile), Some(challenge)) =>
         val codeHash = env.hash(code)
         state.registry.joinedWith(codeHash, key) match
           case Some(client) => // sent again by a client that never got the answer
@@ -74,9 +90,10 @@ class Core(env: Env):
           case None =>
             orFailed(used, from):
               for
-                invite <- state.registry.openInvites.get(codeHash).filterNot(_.isTooOld(env.now())).toRight(BadInvite)
+                invite <- openInvite(state, code).toRight(BadInvite)
                 _      <- check(env.isSigned(challenge, key, signature), BadSignature)
-              yield join(used, from, codeHash, invite.inviteFor, key)
+                result <- join(used, from, codeHash, invite.inviteFor, key, profile)
+              yield result
 
       case (SignIn(id, signature), Some(challenge)) =>
         orFailed(used, from):
@@ -85,86 +102,152 @@ class Core(env: Env):
             _      <- check(env.isSigned(challenge, client.key, signature), BadSignature)
           yield signedIn(used, from, client)
 
-      case (_: AcceptInvite | _: SignIn, None) => failed(state, from, BadMessage)
-      case (snall: Snall, _)                     => failed(state, from, NotSignedIn, Some(snall.sendId))
-      case _                                   => failed(state, from, NotSignedIn)
+      case (_: LookAtInvite | _: CheckUserId | _: AcceptInvite | _: SignIn, None) => failed(state, from, BadMessage)
+      case (snall: Snall, _) => failed(state, from, NotSignedIn, Some(snall.sendId))
+      case _                 => failed(state, from, NotSignedIn)
 
-  private def join(state: State, from: ConnectionId, codeHash: String, inviteFor: InviteFor, key: PublicKey): Result =
+  private def openInvite(state: State, code: InviteCode): Option[OpenInvite] =
+    state.registry.openInvites.get(env.hash(code)).filterNot(_.isTooOld(env.now()))
+
+  private def lookAtInvite(state: State, from: ConnectionId, code: InviteCode): Result =
+    def nameOf(snallian: SnallianId) = state.registry.snallians.get(snallian).map(_.name)
+    orFailed(state, from):
+      for invite <- openInvite(state, code).toRight(BadInvite) yield
+        val info = invite.inviteFor match
+          case InviteFor.Person(name, by, leaf) =>
+            InviteInfo.ForPerson(name, by.flatMap(nameOf), leaf.flatMap(state.registry.leaves.get).map(_.path))
+          case InviteFor.NewClient(snallian) => InviteInfo.ForClient(nameOf(snallian).getOrElse(""))
+        (state, Vector(Send(from, ToClient.InviteFound(code, info))))
+
+  private def join(
+    state: State, from: ConnectionId, codeHash: String, inviteFor: InviteFor, key: PublicKey, profile: Option[Profile]
+  ): Either[Reason, Result] =
     val clientId = ClientId(env.newId())
     inviteFor match
       case InviteFor.NewClient(snallian) =>
         val client = Client(clientId, snallian, key)
         val (next, saved) = change(state, Change.ClientJoined(codeHash, client, env.now()))
         val (last, sent) = signedIn(next, from, client)
-        (last, saved ++ sent)
+        Right((last, saved ++ sent))
 
-      case InviteFor.NewSnallian(name, invitedBy) =>
-        val snallian = Snallian(SnallianId(env.newId()), name, invitedBy)
-        val client = Client(clientId, snallian.id, key)
-        val (next, saved) = change(state, Change.SnallianJoined(codeHash, snallian, client, env.now()))
-        val told = toAllSignedIn(next, ToClient.SnallianJoined(snallian)) // the new Snallian is not signed in yet
-        val (last, sent) = signedIn(next, from, client)
-        (last, saved ++ sent ++ told)
+      case InviteFor.Person(_, invitedBy, joined) =>
+        for
+          chosen <- profile.toRight(BadUserId)
+          _      <- check(UserId.isOk(chosen.userId) && !state.registry.isTaken(chosen.userId), BadUserId)
+          _      <- check(Validate.isNameOk(chosen.name), BadMessage)
+        yield
+          val snallian = Snallian(SnallianId(env.newId()), chosen.userId, chosen.name)
+          val client = Client(clientId, snallian.id, key)
+          val me = Leaf(LeafId(env.newId()), Tree.me(snallian.userId), LeafType.Channel, Some(snallian.id), Seq(snallian.id))
+          val (registered, saved) = change(state, Change.SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, env.now()))
+          val next = withLog(registered, me.id)
+          val told = joined.toVector.flatMap(tellAbout(next, _)) // the new Snallian is not signed in yet
+          val (last, sent) = signedIn(next, from, client)
+          (last, saved ++ sent ++ told)
 
   private def signedIn(state: State, from: ConnectionId, client: Client): Result =
-    val registry = state.registry
-    val message = ToClient.SignedIn(
-      client.snallian,
-      client.id,
-      registry.snallians.values.toSeq.sortBy(_.id.value),
-      registry.channels.values.toSeq.sortBy(_.id.value),
-    )
+    val leaves = state.registry.leavesSeenBy(client.snallian)
+    // Only those that the Snallian meets somewhere.
+    val met = leaves.flatMap(l => l.members ++ (if l.isForEveryone then state.logs(l.id).writers else Set.empty)).toSet + client.snallian
+    val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), leaves)
     (withConnection(state, from, Connection(client = Some(client))), Vector(Send(from, message)))
+
+  private def snallians(state: State, ids: Iterable[SnallianId]): Seq[Snallian] =
+    ids.flatMap(state.registry.snallians.get).toSeq.sortBy(_.userId.value)
+
+  /** Everyone who can see the leaf gets to know how it is now, and who the members are. */
+  private def tellAbout(state: State, id: LeafId): Vector[Effect] =
+    state.registry.leaves.get(id).toVector.flatMap: leaf =>
+      toAllWhoSee(state, leaf, ToClient.Introduced(snallians(state, leaf.members))) ++ toAllWhoSee(state, leaf, ToClient.LeafChanged(leaf))
 
   private def afterSignIn(state: State, from: ConnectionId, snallian: SnallianId, message: ToServer): Result =
     import ToServer.*
     message match
-      case _: (Hello | AcceptInvite | SignIn) => failed(state, from, BadMessage)
+      case _: (Hello | CheckUserId | AcceptInvite | SignIn) => failed(state, from, BadMessage)
 
-      case Invite(name) =>
+      case LookAtInvite(code) => lookAtInvite(state, from, code)
+
+      case JoinLeaf(code) =>
         orFailed(state, from):
           for
-            _ <- check(state.registry.isAdmin(snallian), NotAllowed)
-            _ <- check(Validate.isNameOk(name), BadMessage)
-          yield sendInvite(state, from, name, InviteFor.NewSnallian(name, invitedBy = Some(snallian)))
+            invite <- openInvite(state, code).toRight(BadInvite)
+            leaf   <- invite.inviteFor match
+              case InviteFor.Person(_, _, Some(leaf)) => Right(leaf)
+              case _                                  => Left(NotAllowed)
+          yield
+            val (next, saved) = change(state, Change.MemberJoined(env.hash(code), leaf, snallian, env.now()))
+            (next, saved ++ tellAbout(next, leaf))
 
+      case CreateLeaf(path, leafType) =>
+        orFailed(state, from):
+          for
+            creator <- state.registry.snallians.get(snallian).toRight(NotAllowed)
+            _       <- check(Tree.mayCreate(creator.userId, path), NotAllowed)
+            _       <- check(state.registry.leafAt(path).isEmpty, PathTaken)
+            _       <- check(state.registry.nbrOfLeavesOwnedBy(snallian) < Protocol.MaxNbrOfOwnLeaves, NotAllowed)
+          yield
+            val leaf = Leaf(LeafId(env.newId()), path, leafType, Some(snallian), Seq(snallian))
+            val (next, saved) = createLeaf(state, leaf)
+            (next, saved ++ tellAbout(next, leaf.id))
+
+      case Invite(leafId, name) =>
+        orFailed(state, from):
+          for
+            leaf <- seen(state, snallian, leafId)
+            _    <- check(leaf.canInvite(snallian), NotAllowed)
+            _    <- check(Validate.isNameOk(name), BadMessage)
+          yield sendInvite(state, from, name, InviteFor.Person(name, invitedBy = Some(snallian), leaf = Some(leafId)))
+
+      // Not for anyone else, since the link gives access to everything that the Snallian can see.
       case InviteClient(ownerId) =>
         orFailed(state, from):
           for
-            _     <- check(ownerId == snallian || state.registry.isAdmin(snallian), NotAllowed)
+            _     <- check(ownerId == snallian, NotAllowed)
             owner <- state.registry.snallians.get(ownerId).toRight(NotAllowed)
           yield sendInvite(state, from, owner.name, InviteFor.NewClient(ownerId))
 
-      case Snall(channel, sendId, content) => snall(state, from, snallian, channel, sendId, content)
+      case Snall(leaf, sendId, content) => snall(state, from, snallian, leaf, sendId, content)
 
-      case ReadLatest(channel, maxNbrOfItems)     => read(state, from, channel)(_.latest(maxNbrOfItems))
-      case ReadAfter(channel, nr, maxNbrOfItems)  => read(state, from, channel)(_.after(nr, maxNbrOfItems))
-      case ReadBefore(channel, nr, maxNbrOfItems) => read(state, from, channel)(_.before(nr, maxNbrOfItems))
+      case ReadLatest(leaf, maxNbrOfItems)     => read(state, from, snallian, leaf)(_.latest(maxNbrOfItems))
+      case ReadAfter(leaf, nr, maxNbrOfItems)  => read(state, from, snallian, leaf)(_.after(nr, maxNbrOfItems))
+      case ReadBefore(leaf, nr, maxNbrOfItems) => read(state, from, snallian, leaf)(_.before(nr, maxNbrOfItems))
 
   private def sendInvite(state: State, from: ConnectionId, name: String, inviteFor: InviteFor): Result =
     val (next, saved, code) = invite(state, inviteFor)
     (next, saved :+ Send(from, ToClient.Invited(name, code)))
 
+  /** A leaf that the Snallian may not see gets the same answer as one that does not exist. */
+  private def seen(state: State, snallian: SnallianId, leaf: LeafId): Either[Reason, Leaf] =
+    state.registry.leaves.get(leaf).filter(_.canBeSeenBy(snallian)).toRight(UnknownLeaf)
+
   private def snall(
-    state: State, from: ConnectionId, snallian: SnallianId, channel: ChannelId, sendId: SendId, content: Content
+    state: State, from: ConnectionId, snallian: SnallianId, leafId: LeafId, sendId: SendId, content: Content
   ): Result =
     orFailed(state, from, Some(sendId)):
       for
-        log <- state.logs.get(channel).toRight(UnknownChannel)
-        _   <- check(Validate.isContentOk(content), BadMessage)
-        _   <- check(Validate.isSendIdOk(sendId), BadMessage)
-      yield log.findSnall(snallian, sendId) match
-        case Some(entry) => // sent again by a client that was unsure: answer, but do not save it twice
-          (state, Vector(Send(from, ToClient.Entries(channel, Seq(entry), log.lastNr))))
-        case None =>
-          val (longer, entry) = log.add(Event.Snalled(snallian, env.now(), sendId, content))
-          val next = state.copy(logs = state.logs + (channel -> longer))
-          (next, SaveEntry(channel, entry) +: toAllSignedIn(next, ToClient.Entries(channel, Seq(entry), longer.lastNr)))
+        leaf <- seen(state, snallian, leafId)
+        _    <- check(Validate.isContentOk(content), BadMessage)
+        _    <- check(Validate.isSendIdOk(sendId), BadMessage)
+      yield
+        val log = state.logs(leafId)
+        log.findSnall(snallian, sendId) match
+          case Some(entry) => // sent again by a client that was unsure: answer, but do not save it twice
+            (state, Vector(Send(from, ToClient.Entries(leafId, Seq(entry), log.lastNr))))
+          case None =>
+            val (longer, entry) = log.add(Event.Snalled(snallian, env.now(), sendId, content))
+            val next = state.copy(logs = state.logs + (leafId -> longer))
+            // Members already know each other.
+            val isNewHere = leaf.isForEveryone && !log.hasSnallBy(snallian)
+            val introduced =
+              if isNewHere then toAllWhoSee(next, leaf, ToClient.Introduced(snallians(next, Seq(snallian)))) else Vector.empty
+            val told = toAllWhoSee(next, leaf, ToClient.Entries(leafId, Seq(entry), longer.lastNr))
+            (next, (SaveEntry(leafId, entry) +: introduced) ++ told)
 
-  private def read(state: State, from: ConnectionId, channel: ChannelId)(entries: EventLog => Seq[Entry]): Result =
+  private def read(state: State, from: ConnectionId, snallian: SnallianId, leaf: LeafId)(entries: EventLog => Seq[Entry]): Result =
     orFailed(state, from):
-      for log <- state.logs.get(channel).toRight(UnknownChannel)
-      yield (state, Vector(Send(from, ToClient.Entries(channel, entries(log), log.lastNr))))
+      for _ <- seen(state, snallian, leaf) yield
+        val log = state.logs(leaf)
+        (state, Vector(Send(from, ToClient.Entries(leaf, entries(log), log.lastNr))))
 
   /** A new invitation. The code is not kept anywhere, so this is the only chance to pass it on. */
   def invite(state: State, inviteFor: InviteFor): (State, Vector[Effect], InviteCode) =
@@ -172,10 +255,15 @@ class Core(env: Env):
     val (next, saved) = change(state, Change.InviteCreated(env.hash(code), inviteFor, env.now()))
     (next, saved, code)
 
-  def createChannel(state: State, name: String): Result =
-    val channel = Channel(ChannelId(env.newId()), name)
-    val (next, saved) = change(state, Change.ChannelCreated(channel, env.now()))
-    (next.copy(logs = next.logs + (channel.id -> EventLog())), saved)
+  /** A channel that belongs to snallo itself. */
+  def createForEveryone(state: State, path: Path): Result =
+    createLeaf(state, Leaf(LeafId(env.newId()), path, LeafType.Channel, owner = None, members = Seq.empty))
+
+  private def createLeaf(state: State, leaf: Leaf): Result =
+    val (next, saved) = change(state, Change.LeafCreated(leaf, env.now()))
+    (withLog(next, leaf.id), saved)
+
+  private def withLog(state: State, leaf: LeafId): State = state.copy(logs = state.logs + (leaf -> EventLog()))
 
   private def change(state: State, change: Change): Result =
     (state.copy(registry = state.registry.updated(change)), Vector(SaveChange(change)))
@@ -183,8 +271,8 @@ class Core(env: Env):
   private def withConnection(state: State, id: ConnectionId, connection: Connection): State =
     state.copy(connections = state.connections + (id -> connection))
 
-  private def toAllSignedIn(state: State, message: ToClient): Vector[Effect] =
-    state.connections.toVector.collect { case (id, c) if c.client.isDefined => Send(id, message) }
+  private def toAllWhoSee(state: State, leaf: Leaf, message: ToClient): Vector[Effect] =
+    state.connections.toVector.collect { case (id, c) if c.client.exists(d => leaf.canBeSeenBy(d.snallian)) => Send(id, message) }
 
   private def check(isOk: Boolean, reason: Reason): Either[Reason, Unit] = Either.cond(isOk, (), reason)
 

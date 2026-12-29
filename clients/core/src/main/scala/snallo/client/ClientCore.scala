@@ -7,10 +7,13 @@ import snallo.*
 enum Input:
   /** @param saved what is saved on the client, if it has a key
     * @param code   from the link that was opened, if any
+    * @param place  from the address of the page, if any
     * @param unsent snalls that were written the last time, and were never confirmed
     */
-  case Started(saved: Option[SavedAccess], code: Option[InviteCode], unsent: Vector[Outgoing] = Vector.empty)
-  case Join
+  case Started(saved: Option[SavedAccess], code: Option[InviteCode], place: Option[Path] = None, unsent: Vector[Outgoing] = Vector.empty)
+  /** @param profile is needed by someone who is new to snallo */
+  case Join(profile: Option[Profile])
+  case CheckUserId(userId: UserId)
   case KeySaved(code: InviteCode)
   case KeyNotSaved
   /** The key of this client does not work any more. */
@@ -23,10 +26,16 @@ enum Input:
   case Tick
   /** The screen has been turned on, or the network is back. */
   case WokeUp
-  case Write(channel: ChannelId, sendId: SendId, text: String)
+  case Write(leaf: LeafId, sendId: SendId, text: String)
   case Discard(sendId: SendId)
-  case ReadEarlier(channel: ChannelId)
-  case Invite(name: String)
+  case ReadEarlier(leaf: LeafId)
+  /** Go to a place in the tree, or to one's own channel. */
+  case GoTo(place: Option[Path])
+  /** Create a channel in one's own branch. */
+  case CreateChannel(name: String)
+  case AcceptOffer
+  case DeclineOffer
+  case Invite(leaf: LeafId, name: String)
   case InviteClient(snallian: SnallianId)
   case CloseInvitation
   case CloseNotice
@@ -73,15 +82,25 @@ object ClientCore:
 
   /** @param now milliseconds, according to the clock where the client runs */
   def receive(state: ClientState, input: Input, now: Long): Result = input match
-    case Input.Started(saved, code, unsent) => started(state.copy(outbox = unsent), saved, code, now)
+    case Input.Started(saved, code, place, unsent) =>
+      started(state.copy(outbox = unsent, place = place.orElse(state.place)), saved, code, now)
 
-    case Input.Join => state.access match
-      case Invited(code) => (state, Vector(CreateKey(code)))
-      case _             => (state, Vector.empty)
+    case Input.Join(profile) => state.access match
+      case Invited(code, invite) =>
+        val invitedTo = invite.collect { case InviteInfo.ForPerson(_, _, Some(path)) => path }
+        (state.copy(profile = profile, awaited = invitedTo), Vector(CreateKey(code)))
+      case _ => (state, Vector.empty)
+
+    case Input.CheckUserId(userId) => askAboutUserId(state.copy(askedUserId = Some(userId)), now)
 
     // What was not sent before can have been written by someone else, as another Snallian.
-    case Input.KeySaved(code) => connect(state.copy(access = Joining(code), outbox = Vector.empty), now)
-    case Input.KeyNotSaved    => (state.copy(access = CannotSaveKey), Vector.empty)
+    case Input.KeySaved(code) =>
+      val next = state.copy(access = Joining(code), outbox = Vector.empty)
+      state.link match
+        case SigningIn(challenge) => (next.copy(waitingSince = Some(now)), Vector(Sign(challenge)))
+        case Offline(_) | Online  => connect(next, now)
+        case _                    => (next, Vector.empty) // it goes on when the challenge comes
+    case Input.KeyNotSaved => (state.copy(access = CannotSaveKey), Vector.empty)
 
     case Input.CannotSign => notSignedIn(state, Reason.BadSignature, now)
 
@@ -96,15 +115,15 @@ object ClientCore:
 
     case Input.Signed(challenge, key, signature) =>
       (state.link, state.access) match
-        case (SigningIn(`challenge`), Joining(code))     => ask(state, now, ToServer.AcceptInvite(code, key, signature))
+        case (SigningIn(`challenge`), Joining(code))     => ask(state, now, ToServer.AcceptInvite(code, key, signature, state.profile))
         case (SigningIn(`challenge`), Joined(client, _)) => ask(state, now, ToServer.SignIn(client, signature))
         case _                                           => (state, Vector.empty) // the connection was lost meanwhile
 
     case Input.Tick   => tick(state, now)
     case Input.WokeUp => wokeUp(state, now)
 
-    case Input.Write(channel, sendId, text) =>
-      val outgoing = Outgoing(channel, sendId, Content.Plain(text))
+    case Input.Write(leaf, sendId, text) =>
+      val outgoing = Outgoing(leaf, sendId, Content.Plain(text))
       if !Validate.isContentOk(outgoing.content) then (state, Vector.empty)
       else
         val next = state.copy(outbox = state.outbox :+ outgoing)
@@ -113,14 +132,28 @@ object ClientCore:
     case Input.Discard(sendId) =>
       (state.copy(outbox = state.outbox.filterNot(o => o.sendId == sendId && o.problem.isDefined)), Vector.empty)
 
-    case Input.ReadEarlier(channel) => state.history(channel).firstNr match
-      case Some(nr) if state.isOnline => ask(state, now, ToServer.ReadBefore(channel, nr, PageSize))
+    case Input.ReadEarlier(leaf) => state.history(leaf).firstNr match
+      case Some(nr) if state.isOnline => ask(state, now, ToServer.ReadBefore(leaf, nr, PageSize))
       case _                          => (state, Vector.empty)
 
-    case Input.Invite(name)         => askForInvitation(state, now, ToServer.Invite(name))
+    case Input.GoTo(place) => (state.copy(place = place), Vector.empty)
+
+    case Input.CreateChannel(name) => state.self.map(s => Tree.home(s.userId) / name) match
+      case Some(path) if state.leaves.exists(_.path == path) => (state.copy(place = Some(path)), Vector.empty)
+      case Some(path) if state.isOnline =>
+        ask(state.copy(awaited = Some(path)), now, ToServer.CreateLeaf(path, LeafType.Channel))
+      case _ => (state, Vector.empty)
+
+    case Input.AcceptOffer => state.offer match
+      case Some(offer) if state.isOnline =>
+        ask(state.copy(offer = None, awaited = Some(offer.path)), now, ToServer.JoinLeaf(offer.code))
+      case _ => (state, Vector.empty)
+    case Input.DeclineOffer => (state.copy(offer = None), Vector.empty)
+
+    case Input.Invite(leaf, name)     => askForInvitation(state, now, ToServer.Invite(leaf, name))
     case Input.InviteClient(snallian) => askForInvitation(state, now, ToServer.InviteClient(snallian))
-    case Input.CloseInvitation      => (state.copy(invitation = None), Vector.empty)
-    case Input.CloseNotice          => (state.copy(notice = None), Vector.empty)
+    case Input.CloseInvitation        => (state.copy(invitation = None), Vector.empty)
+    case Input.CloseNotice            => (state.copy(notice = None), Vector.empty)
 
   private def started(state: ClientState, saved: Option[SavedAccess], code: Option[InviteCode], now: Long): Result =
     (saved, code) match
@@ -128,7 +161,7 @@ object ClientCore:
         connect(state.copy(access = Joined(client, unusedCode = code.filter(_ != old))), now)
       // The answer never came the last time. The client may have joined, so it has to use the same key again.
       case (Some(SavedAccess(old, None)), _) if code.forall(_ == old) => connect(state.copy(access = Joining(old)), now)
-      case (_, Some(code)) => (state.copy(access = Invited(code)), Vector.empty)
+      case (_, Some(code)) => connect(state.copy(access = Invited(code)), now)
       case _               => (state.copy(access = NoInvitation), Vector.empty)
 
   private def connect(state: ClientState, now: Long): Result =
@@ -139,15 +172,24 @@ object ClientCore:
     val next = if messages.isEmpty then state else state.copy(waitingSince = state.waitingSince.orElse(Some(now)))
     (next, messages.toVector.map(Send(_)))
 
+  private def askAboutUserId(state: ClientState, now: Long): Result = (state.link, state.access, state.askedUserId) match
+    case (_: SigningIn, Invited(code, Some(_)), Some(userId)) => ask(state, now, ToServer.CheckUserId(code, userId))
+    case _ => (state, Vector.empty) // it is asked when the server has told what the invitation is for
+
   /** It is not asked for again if the connection is lost, since the server may already have created it. */
   private def askForInvitation(state: ClientState, now: Long, message: ToServer): Result =
-    if state.isOnline && !state.isInviting then ask(state.copy(isInviting = true), now, message) else (state, Vector.empty)
+    if state.isOnline && !state.isInviting then
+      val isForClient = message match
+        case _: ToServer.InviteClient => true
+        case _                        => false
+      ask(state.copy(isInviting = true, isInvitingClient = isForClient), now, message)
+    else (state, Vector.empty)
 
   /** The connection is lost. The client tries again after a while, and waits longer for each time that it fails. */
   private def offline(state: ClientState, now: Long): ClientState =
     val isWelcome = state.access match
-      case _: (Joining | Joined) => true
-      case _                     => false
+      case _: (Invited | Joining | Joined) => true
+      case _                               => false
     val delay = (1000L << state.nbrOfFailedAttempts.min(5)).min(MaxRetryDelay)
     state.copy(
       link = Offline(retryAt = Option.when(isWelcome)(now + delay)),
@@ -182,37 +224,80 @@ object ClientCore:
 
   /** The answer also shows that the connection works, which a web browser cannot tell by itself. */
   private def askForNews(state: ClientState, now: Long): Result =
-    ask(state, now, state.channels.map(c => question(c.id, state.history(c.id)))*)
+    ask(state, now, state.leaves.map(l => question(l.id, state.history(l.id)))*)
 
-  private def question(channel: ChannelId, history: History): ToServer = history.lastNr match
-    case Some(nr) => ToServer.ReadAfter(channel, nr, PageSize)
-    case None     => ToServer.ReadLatest(channel, PageSize)
+  private def question(leaf: LeafId, history: History): ToServer = history.lastNr match
+    case Some(nr) => ToServer.ReadAfter(leaf, nr, PageSize)
+    case None     => ToServer.ReadLatest(leaf, PageSize)
 
-  private def snall(outgoing: Outgoing): ToServer = ToServer.Snall(outgoing.channel, outgoing.sendId, outgoing.content)
+  private def snall(outgoing: Outgoing): ToServer = ToServer.Snall(outgoing.leaf, outgoing.sendId, outgoing.content)
 
   private def received(state: ClientState, message: ToClient, now: Long): Result = message match
     case ToClient.Welcome(_, challenge) =>
+      val next = state.copy(link = SigningIn(challenge))
       if state.link != WaitingForWelcome then (state, Vector.empty)
-      else (state.copy(link = SigningIn(challenge), waitingSince = Some(now)), Vector(Sign(challenge)))
+      else state.access match
+        case Invited(code, _) => ask(next, now, ToServer.LookAtInvite(code))
+        case _                => (next.copy(waitingSince = Some(now)), Vector(Sign(challenge)))
+
+    case ToClient.InviteFound(code, invite) => inviteFound(state, code, invite, now)
+
+    case ToClient.UserIdChecked(userId, suggestion) =>
+      (state.copy(checkedUserId = Some(CheckedUserId(userId, suggestion))), Vector.empty)
 
     case in: ToClient.SignedIn => signedIn(state, in, now)
 
-    case ToClient.SnallianJoined(snallian) =>
-      (state.copy(snallians = state.snallians.filterNot(_.id == snallian.id) :+ snallian), Vector.empty)
+    case ToClient.Introduced(snallians) =>
+      val ids = snallians.map(_.id).toSet
+      (state.copy(snallians = state.snallians.filterNot(s => ids(s.id)) ++ snallians), Vector.empty)
 
-    case ToClient.Invited(name, code) => (state.copy(invitation = Some(Invitation(name, code)), isInviting = false), Vector.empty)
+    case ToClient.LeafChanged(leaf) =>
+      val isNew = !state.leaves.exists(_.id == leaf.id)
+      val isAwaited = state.awaited.contains(leaf.path)
+      val next = state.copy(
+        leaves = state.leaves.filterNot(_.id == leaf.id) :+ leaf,
+        place = if isAwaited then Some(leaf.path) else state.place,
+        awaited = if isAwaited then None else state.awaited,
+      )
+      if isNew then ask(next, now, question(leaf.id, History())) else (next, Vector.empty)
 
-    case ToClient.Entries(channel, entries, lastNr) => gotEntries(state, channel, entries.toVector, lastNr, now)
+    case ToClient.Invited(name, code) =>
+      (state.copy(invitation = Some(Invitation(name, code, state.isInvitingClient)), isInviting = false), Vector.empty)
+
+    case ToClient.Entries(leaf, entries, lastNr) => gotEntries(state, leaf, entries.toVector, lastNr, now)
 
     case ToClient.Failed(reason, Some(sendId)) =>
       val outbox = state.outbox.map(o => if o.sendId == sendId then o.copy(problem = Some(reason)) else o)
       (state.copy(outbox = outbox), Vector.empty)
 
     case ToClient.Failed(reason, None) =>
-      if state.isOnline then (state.copy(notice = Some(Notice.NotDone(reason)), isInviting = false), Vector.empty)
-      else notSignedIn(state, reason, now)
+      if !state.isOnline then notSignedIn(state, reason, now)
+      else
+        val told = state.copy(notice = Some(Notice.NotDone(reason)), isInviting = false, awaited = None)
+        state.access match
+          case Joined(client, Some(_)) if reason == Reason.BadInvite => (told.copy(access = Joined(client)), Vector(ForgetLink))
+          case _                                                     => (told, Vector.empty)
 
-  private def notSignedIn(state: ClientState, reason: Reason, now: Long): Result =
+  private def inviteFound(state: ClientState, code: InviteCode, invite: InviteInfo, now: Long): Result = state.access match
+    case Invited(`code`, _) => askAboutUserId(state.copy(access = Invited(code, Some(invite))), now)
+    case Joined(client, Some(`code`)) =>
+      val next = state.copy(access = Joined(client))
+      val shown = invite match
+        case InviteInfo.ForPerson(_, _, Some(path)) if state.leaves.exists(_.path == path) => next.copy(place = Some(path))
+        case InviteInfo.ForPerson(_, by, Some(path)) => next.copy(offer = Some(Offer(code, by, path)))
+        case _                                       => next.copy(notice = Some(Notice.LinkNotUsed))
+      (shown, Vector(ForgetLink))
+    case _ => (state, Vector.empty)
+
+  private def notSignedIn(state: ClientState, reason: Reason, now: Long): Result = (reason, state.access) match
+    // Someone else was quicker, or the page has been loaded again and has forgotten what was chosen.
+    case (Reason.BadUserId, Joining(code)) =>
+      val (lost, effects) = disconnect(state.copy(access = Invited(code)), now)
+      val (next, more) = connect(lost, now)
+      (next, effects ++ more)
+    case _ => refused(state, reason, now)
+
+  private def refused(state: ClientState, reason: Reason, now: Long): Result =
     val access = (reason, state.access) match
       // The key of this client is of no use, for example since the server has started from the beginning again.
       case (Reason.UnknownClient | Reason.BadSignature, Joined(_, Some(code))) => Some(Invited(code))
@@ -221,42 +306,47 @@ object ClientCore:
     disconnect(state.copy(access = access.getOrElse(state.access)), now)
 
   private def signedIn(state: ClientState, in: ToClient.SignedIn, now: Long): Result =
-    val notice = state.access match
-      case Joined(_, Some(_)) => Some(Notice.LinkNotUsed)
-      case _                  => state.notice
+    val unusedCode = state.access match
+      case Joined(_, code) => code
+      case _               => None
+    // The connection may have been lost after the leaf was created or joined, but before the client was told.
+    val found = state.awaited.filter(path => in.leaves.exists(_.path == path))
     val save = state.access match
       case Joined(in.client, _) => Vector.empty
       case _                    => Vector(SaveClient(in.client))
-    val ids = in.channels.map(_.id).toSet
+    val ids = in.leaves.map(_.id).toSet
     val next = state.copy(
-      access = Joined(in.client),
+      access = Joined(in.client, unusedCode),
       link = Online,
       me = Some(in.snallian),
       snallians = in.snallians.toVector,
-      channels = in.channels.toVector,
+      leaves = in.leaves.toVector,
       histories = state.histories.filter((id, _) => ids(id)),
-      notice = notice,
+      place = found.orElse(state.place),
+      awaited = None,
+      notice = if state.awaited.isDefined && found.isEmpty then Some(Notice.NoAnswer) else state.notice,
     )
     val (asked, questions) = askForNews(next, now)
     val (last, snalls) = ask(asked, now, next.outbox.filter(_.problem.isEmpty).map(snall)*)
-    (last, save ++ Vector(ForgetLink) ++ questions ++ snalls)
+    val aboutLink = unusedCode.fold(Vector(ForgetLink))(code => Vector(Send(ToServer.LookAtInvite(code))))
+    (last, save ++ aboutLink ++ questions ++ snalls)
 
-  private def gotEntries(state: ClientState, channel: ChannelId, entries: Vector[Entry], lastNr: EntryNr, now: Long): Result =
+  private def gotEntries(state: ClientState, leaf: LeafId, entries: Vector[Entry], lastNr: EntryNr, now: Long): Result =
     val confirmed = entries.map(_.event).collect { case Event.Snalled(by, _, sendId, _) if state.me.contains(by) => sendId }.toSet
     val next = state.copy(
-      outbox = state.outbox.filterNot(o => o.channel == channel && confirmed(o.sendId)),
+      outbox = state.outbox.filterNot(o => o.leaf == leaf && confirmed(o.sendId)),
       nbrOfFailedAttempts = 0, // not already when signing in, since the network may be too slow for what comes after it
     )
-    val old = next.history(channel)
-    def withHistory(h: History): ClientState = next.copy(histories = next.histories + (channel -> h))
+    val old = next.history(leaf)
+    def withHistory(h: History): ClientState = next.copy(histories = next.histories + (leaf -> h))
     if old.lastNr.exists(_.value > lastNr.value) then
       // The server has less than before, for example since a backup has been restored. Start again from what it has.
-      ask(withHistory(History()), now, ToServer.ReadLatest(channel, PageSize))
+      ask(withHistory(History()), now, ToServer.ReadLatest(leaf, PageSize))
     else
       // If there is a gap, these entries are left out. They come again as an answer to the question below.
       val history = old.joinedWith(entries).getOrElse(old)
       history.lastNr match
         case Some(nr) if nr.value < lastNr.value && !history.askedAfter.contains(nr) =>
           val asked = withHistory(history.copy(askedAfter = Some(nr)))
-          ask(asked, now, ToServer.ReadAfter(channel, nr, PageSize))
+          ask(asked, now, ToServer.ReadAfter(leaf, nr, PageSize))
         case _ => (withHistory(history), Vector.empty)

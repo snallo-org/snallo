@@ -12,10 +12,17 @@ case class ClientState(
   heardAt: Long = 0,                 // when something last came from the server
   me: Option[SnallianId] = None,
   snallians: Vector[Snallian] = Vector.empty,
-  channels: Vector[Channel] = Vector.empty,
-  histories: Map[ChannelId, History] = Map.empty,
+  leaves: Vector[Leaf] = Vector.empty,
+  histories: Map[LeafId, History] = Map.empty,
   outbox: Vector[Outgoing] = Vector.empty,
-  isInviting: Boolean = false, // waiting for the server to create an invitation
+  place: Option[Path] = None,   // where the user wants to be. At first it is one's own channel
+  awaited: Option[Path] = None, // the user has asked to create or join this leaf, and goes there when it comes
+  offer: Option[Offer] = None,
+  profile: Option[Profile] = None,     // what a new person has chosen
+  askedUserId: Option[UserId] = None,  // the last one that a new person was interested in
+  checkedUserId: Option[CheckedUserId] = None,
+  isInviting: Boolean = false,       // waiting for the server to create an invitation
+  isInvitingClient: Boolean = false, // the last invitation that was asked for is for one more client
   invitation: Option[Invitation] = None,
   notice: Option[Notice] = None,
 ):
@@ -23,17 +30,27 @@ case class ClientState(
 
   def snallian(id: SnallianId): Option[Snallian] = snallians.find(_.id == id)
 
-  /** The same rule as in the server: in alpha, an admin is a Snallian who was not invited by another Snallian. */
-  def isAdmin: Boolean = me.flatMap(snallian).exists(_.invitedBy.isEmpty)
+  /** Who uses this client. */
+  def self: Option[Snallian] = me.flatMap(snallian)
 
-  def history(channel: ChannelId): History = histories.getOrElse(channel, History())
+  /** The leaf with this path, or if it is a branch, one of the leaves in it: preferably that for notes to oneself. */
+  def leafAt(path: Path): Option[Leaf] =
+    leaves.find(_.path == path).orElse:
+      leaves.filter(_.path.isIn(path)).sortBy(l => (!Tree.isMe(l.path), l.path.text)).headOption
+
+  /** What is shown. None if there is nothing at the place, or nothing that this Snallian may see. */
+  def leaf: Option[Leaf] = place.orElse(self.map(s => Tree.me(s.userId))).flatMap(leafAt)
+
+  def history(leaf: LeafId): History = histories.getOrElse(leaf, History())
 
 /** May this client use snallo? */
 enum Access:
   case Starting
   case NoInvitation
-  /** The link has been opened, but the person has not said yes yet. */
-  case Invited(code: InviteCode)
+  /** The link has been opened, but the person has not said yes yet.
+    * @param invite what it is for, when the server has told
+    */
+  case Invited(code: InviteCode, invite: Option[InviteInfo] = None)
   /** The client has a key, but does not know yet if the server has accepted it. */
   case Joining(code: InviteCode)
   /** @param unusedCode from a link that was opened although the client had already joined */
@@ -52,14 +69,22 @@ enum Link:
   case Online
 
 /** A snall that the server has not confirmed. If there is a problem it was refused, and is not sent again. */
-case class Outgoing(channel: ChannelId, sendId: SendId, content: Content, problem: Option[Reason] = None)
+case class Outgoing(leaf: LeafId, sendId: SendId, content: Content, problem: Option[Reason] = None)
+
+/** This Snallian has opened a link to a leaf, but has not said yes yet. */
+case class Offer(code: InviteCode, by: Option[String], path: Path)
+
+/** The answer to if a userid is free. It is if the suggestion is the same. */
+case class CheckedUserId(userId: UserId, suggestion: UserId):
+  def isFree: Boolean = suggestion == userId
 
 /** An invitation that this Snallian has just created, to be passed on. */
-case class Invitation(name: String, code: InviteCode)
+case class Invitation(name: String, code: InviteCode, isForClient: Boolean)
 
 /** Something to tell the user once. */
 enum Notice:
+  /** The link is not for someone who already uses snallo. */
   case LinkNotUsed
   case NotDone(reason: Reason)
-  /** The connection was lost before the server answered a request for an invitation. */
+  /** The connection was lost before the server answered, so it is not known if it was done. */
   case NoAnswer

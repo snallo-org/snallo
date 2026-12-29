@@ -7,11 +7,11 @@ import org.scalajs.dom
 import scala.scalajs.js
 
 /** The snalls of a channel, and the box to write in. */
-class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Language, tell: Input => Unit):
+class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], language: Language, tell: Input => Unit):
   private val texts = language.texts
-  private val shownRows = state.map(Row.all(_, channel, language)).distinct
-  private val history = state.map(_.history(channel)).distinct
-  private val draft = Var(BrowserStore.loadDraft(channel))
+  private val shownRows = state.map(Row.all(_, leaf, language)).distinct
+  private val history = state.map(_.history(leaf)).distinct
+  private val draft = Var(BrowserStore.loadDraft(leaf))
   private val nbrOfTooMany = draft.signal.map(_.trim.length - Protocol.MaxTextLength)
 
   /** True as long as the user has not scrolled up. New snalls are then scrolled into view. */
@@ -33,10 +33,10 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
     role := "log",
     tabIndex := 0,
     child.maybe <-- history.map(_.hasEarlier).distinct.map(Option.when(_)(
-      button(cls := "earlier", tpe := "button", texts.earlier, onClick --> (_ => tell(Input.ReadEarlier(channel))))
+      button(cls := "earlier", tpe := "button", texts.earlier, onClick --> (_ => tell(Input.ReadEarlier(leaf))))
     )),
-    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(channel) && Row.all(s, channel, language).isEmpty).distinct
-      .map(Option.when(_)(p(cls := "empty muted", texts.noSnalls))),
+    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(leaf) && Row.all(s, leaf, language).isEmpty).distinct
+      .map(Option.when(_)(p(cls := "empty muted", texts.noSnalls(audience)))),
     children <-- shownRows.split(_.key)((_, first, row) => showRow(first, row)),
     onScroll --> (_ => if !isChanging then scrolled()),
   )
@@ -71,7 +71,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
       shownRows.foreach: _ =>
         isChanging = true
         dom.window.requestAnimationFrame(_ => adjust())
-      draft.signal.foreach(BrowserStore.saveDraft(channel, _))
+      draft.signal.foreach(BrowserStore.saveDraft(leaf, _))
       // The keyboard of a phone, or a longer draft, makes the log lower.
       dom.ResizeObserver((_, _) => adjust()).observe(log.ref),
   )
@@ -95,8 +95,8 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
 
   private def writeBox = textArea(
     rows := 1,
-    placeholder := texts.writeSnall,
-    aria.label := texts.writeSnall,
+    placeholder := texts.writeSnall(audience),
+    aria.label := texts.writeSnall(audience),
     dir := "auto",
     controlled(value <-- draft, onInput.mapToValue --> draft),
     // Enter sends, except on a touch screen, where it is a new line and the button sends.
@@ -118,7 +118,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
     if text.nonEmpty && text.length <= Protocol.MaxTextLength then
       draft.set("")
       isAtBottom.set(true)
-      tell(Input.Write(channel, SendId(newId()), text))
+      tell(Input.Write(leaf, SendId(newId()), text))
 
   private def newId(): String = js.Dynamic.global.crypto.randomUUID().asInstanceOf[String]
 

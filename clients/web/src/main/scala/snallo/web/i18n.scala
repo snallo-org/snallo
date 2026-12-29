@@ -1,7 +1,7 @@
 package snallo.web
 
 import language.experimental.safe
-import snallo.{Protocol, Reason}
+import snallo.{Audience, Path, Protocol, Reason}
 import snallo.client.{Link, Notice}
 
 /** A language that the web client can be shown in. To add one, write its `Texts` below and add a case here.
@@ -25,11 +25,25 @@ object Language:
 
 /** Everything the web client says. The compiler notices if a language lacks something. */
 trait Texts:
+  def opening: String
   def welcome: String
+  /** @param by nobody if the link comes from the one who runs the server */
+  def invitedBy(by: Option[String], path: Option[Path]): String
+  def yourName: String
+  def firstAndLastName: String
+  def userId: String
+  def userIdLetters: String
+  def userIdFree(userId: String): String
+  /** Followed by a button with another one. */
+  def userIdTaken(userId: String): String
+  def userIdHow: String
   def join: String
   def joinHow: String
   def joinWhere: String
   def earlyVersion: String
+  def welcomeBack(name: String): String
+  def newClientHow: String
+  def useHere: String
 
   def needInvitation: String
   def needInvitationHow: String
@@ -42,15 +56,34 @@ trait Texts:
   def refused(reason: Reason): (String, String)
   def status(link: Link): String
 
+  def choosePlace: String
+  def yours: String
+  def invitedTo: String
+  def forEveryone: String
+  def newChannel: String
+  def newChannelHow: String
+  def nameOfChannel: String
+  def create: String
+  def nothingHere: String
+  def nothingHereHow: String
+  def goToMe: String
+  def offerHow: String
+  def notNow: String
+
   def members: String
+  def whoCanSee(audience: Audience): String
   def backToChat: String
   def you: String
+  def youAre: String
+  def owner: String
   def addClient: String
   def inviteSomeone: String
   def nameOfNew: String
   def createLink: String
   def linkFor(name: String): String
   def linkHow(name: String): String
+  def clientLink: String
+  def clientLinkHow: String
   def copy: String
   def copied: String
   def share: String
@@ -59,9 +92,9 @@ trait Texts:
 
   def tooLong(nbrOfCharacters: Int): String
   def earlier: String
-  def noSnalls: String
+  def noSnalls(audience: Audience): String
   def newSnalls: String
-  def writeSnall: String
+  def writeSnall(audience: Audience): String
   def send: String
   def sending: String
   def waitsForConnection: String
@@ -74,11 +107,24 @@ trait Texts:
   def sameAsBrowser(language: String): String
 
 object EnglishTexts extends Texts:
-  val welcome      = "Welcome to snallo"
+  val opening = "Opening your invitation…"
+  val welcome = "Welcome to snallo"
+  def invitedBy(by: Option[String], path: Option[Path]) =
+    s"${by.fold("You are invited")(name => s"$name invites you")} to ${path.fold("snallo")(_.text)}."
+  val yourName         = "Your name"
+  val firstAndLastName = "First and last name"
+  val userId           = "Userid"
+  val userIdLetters    = "The letters a-z, digits and _"
+  def userIdFree(userId: String)  = s"$userId is free."
+  def userIdTaken(userId: String) = s"$userId cannot be used. What about this one?"
+  val userIdHow = "All Snallians can see your name and your userid. A made-up name is fine. The userid cannot be changed later."
   val join         = "Join"
-  val joinHow      = "You have been invited. The link works once, and then snallo remembers you in this web browser, without a password."
+  val joinHow      = "The link works once, and then snallo remembers you in this web browser, without a password."
   val joinWhere    = "Did the link open inside another app? Then open it in your usual web browser before you join."
   val earlyVersion = "This is an early test version. What you write is not end-to-end encrypted: whoever runs the server can read it."
+  def welcomeBack(name: String) = s"Welcome back, $name"
+  val newClientHow = "You can now use snallo here too. The link works once, and then snallo remembers you in this web browser."
+  val useHere      = "Use snallo here"
 
   val needInvitation    = "You need an invitation"
   val needInvitationHow = "Ask someone who uses snallo to send you a link, and open it in this web browser."
@@ -98,15 +144,37 @@ object EnglishTexts extends Texts:
     case _: Link.Offline => "Not connected. Trying again soon."
     case _               => "Connecting…"
 
-  val members       = "Members"
+  val choosePlace    = "Where do you want to go?"
+  val yours          = "Yours"
+  val invitedTo      = "Where you are a member"
+  val forEveryone    = "For everyone"
+  val newChannel     = "New channel"
+  val newChannelHow  = "You own it, and only those you invite can see it."
+  val nameOfChannel  = "Name of the channel"
+  val create         = "Create"
+  val nothingHere    = "There is nothing here that you can see"
+  val nothingHereHow = "Either it does not exist, or you are not a member. Ask someone who is for an invitation."
+  val goToMe         = "Go to my own channel"
+  val offerHow       = "The members will see your name and what you write there."
+  val notNow         = "Not now"
+
+  val members = "Members"
+  def whoCanSee(audience: Audience) = audience match
+    case Audience.OnlyMe   => "Only you. Nobody else can be invited here."
+    case Audience.Everyone => "All Snallians can read and write here."
+    case Audience.Members  => "Only the members."
   val backToChat    = "Back"
   val you           = "you"
+  val youAre        = "You"
+  val owner         = "owner"
   val addClient     = "Add client"
   val inviteSomeone = "Invite someone"
-  val nameOfNew     = "Name"
+  val nameOfNew     = "Who is it for?"
   val createLink    = "Create link"
   def linkFor(name: String) = s"Link for $name"
-  def linkHow(name: String) = s"Send it only to $name. It works once, within ${Protocol.InviteDays} days, and whoever opens it first gets in as $name. It is not shown again."
+  def linkHow(name: String) = s"Send it only to $name. It works once, within ${Protocol.InviteDays} days, and whoever opens it first gets in. It is not shown again."
+  val clientLink    = "Link for one more client"
+  val clientLinkHow = s"Open it in another web browser where you want to use snallo, for example on your phone. It works once, within ${Protocol.InviteDays} days. Do not give it to anyone else: whoever opens it gets in as you."
   val copy   = "Copy"
   val copied = "Copied"
   val share  = "Share"
@@ -115,14 +183,22 @@ object EnglishTexts extends Texts:
   def notice(notice: Notice) = notice match
     case Notice.LinkNotUsed => "You already use snallo in this web browser, so the link was not used. It still works for the person it is meant for."
     case Notice.NotDone(Reason.NotAllowed) => "You are not allowed to do that."
-    case Notice.NoAnswer                   => "The connection was lost before the link was ready. Try again when you are connected."
+    case Notice.NotDone(Reason.PathTaken)  => "There is already something with that name."
+    case Notice.NotDone(Reason.BadInvite)  => "This link cannot be used. It has already been used, it is too old, or it is not complete."
+    case Notice.NoAnswer                   => "The connection was lost before it was done. Try again when you are connected."
     case Notice.NotDone(_)                 => "That did not work."
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters characters too long"
   val earlier      = "Show earlier snalls"
-  val noSnalls     = "No snalls yet. A snall is a message on snallo. Write the first one!"
+  def noSnalls(audience: Audience) = audience match
+    case Audience.OnlyMe   => "This is your own channel, and only you can see it. Write a snall to remember something! Do not keep passwords here, since whoever runs the server could read them."
+    case Audience.Members  => "No snalls yet. A snall is a message on snallo. Write the first one!"
+    case Audience.Everyone => "No snalls yet. Ask for help with snallo here. All Snallians can read and answer."
   val newSnalls    = "New snalls ↓"
-  val writeSnall   = "Write a snall"
+  def writeSnall(audience: Audience) = audience match
+    case Audience.OnlyMe   => "Snall yourself"
+    case Audience.Members  => "Write a snall"
+    case Audience.Everyone => "Snall everyone"
   val send         = "Snall"
   val sending      = "Sending…"
   val waitsForConnection = "Will be sent when you are connected"
@@ -135,11 +211,24 @@ object EnglishTexts extends Texts:
   def sameAsBrowser(language: String) = s"Same as the web browser ($language)"
 
 object SwedishTexts extends Texts:
-  val welcome      = "Välkommen till snallo"
+  val opening = "Öppnar din inbjudan…"
+  val welcome = "Välkommen till snallo"
+  def invitedBy(by: Option[String], path: Option[Path]) =
+    s"${by.fold("Du är inbjuden")(name => s"$name bjuder in dig")} till ${path.fold("snallo")(_.text)}."
+  val yourName         = "Ditt namn"
+  val firstAndLastName = "För- och efternamn"
+  val userId           = "Userid"
+  val userIdLetters    = "Bokstäverna a-z, siffror och _"
+  def userIdFree(userId: String)  = s"$userId är ledigt."
+  def userIdTaken(userId: String) = s"$userId går inte att använda. Vad sägs om det här?"
+  val userIdHow = "Alla snallianer kan se ditt namn och ditt userid. Det går bra med ett påhittat namn. Ditt userid går inte att byta senare."
   val join         = "Gå med"
-  val joinHow      = "Du är inbjuden. Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord."
+  val joinHow      = "Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord."
   val joinWhere    = "Öppnades länken inuti en annan app? Öppna den då i din vanliga webbläsare innan du går med."
   val earlyVersion = "Det här är en tidig testversion. Det du skriver är inte totalsträckskrypterat: den som sköter servern kan läsa det."
+  def welcomeBack(name: String) = s"Välkommen tillbaka, $name"
+  val newClientHow = "Nu kan du använda snallo här också. Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren."
+  val useHere      = "Använd snallo här"
 
   val needInvitation    = "Du behöver en inbjudan"
   val needInvitationHow = "Be någon som använder snallo att skicka en länk till dig, och öppna den i den här webbläsaren."
@@ -159,15 +248,37 @@ object SwedishTexts extends Texts:
     case _: Link.Offline => "Inte ansluten. Försöker snart igen."
     case _               => "Ansluter…"
 
-  val members       = "Medlemmar"
+  val choosePlace    = "Vart vill du gå?"
+  val yours          = "Dina"
+  val invitedTo      = "Där du är medlem"
+  val forEveryone    = "För alla"
+  val newChannel     = "Ny kanal"
+  val newChannelHow  = "Du äger den, och bara de du bjuder in kan se den."
+  val nameOfChannel  = "Kanalens namn"
+  val create         = "Skapa"
+  val nothingHere    = "Här finns inget som du kan se"
+  val nothingHereHow = "Antingen finns det inte, eller så är du inte medlem. Be någon som är det om en inbjudan."
+  val goToMe         = "Gå till min egen kanal"
+  val offerHow       = "Medlemmarna ser ditt namn och det du skriver där."
+  val notNow         = "Inte nu"
+
+  val members = "Medlemmar"
+  def whoCanSee(audience: Audience) = audience match
+    case Audience.OnlyMe   => "Bara du. Ingen annan kan bjudas in hit."
+    case Audience.Everyone => "Alla snallianer kan läsa och skriva här."
+    case Audience.Members  => "Bara medlemmarna."
   val backToChat    = "Tillbaka"
   val you           = "du"
+  val youAre        = "Du"
+  val owner         = "ägare"
   val addClient     = "Lägg till klient"
   val inviteSomeone = "Bjud in någon"
-  val nameOfNew     = "Namn"
+  val nameOfNew     = "Vem är den till?"
   val createLink    = "Skapa länk"
   def linkFor(name: String) = s"Länk till $name"
-  def linkHow(name: String) = s"Skicka den bara till $name. Den fungerar en gång, inom ${Protocol.InviteDays} dagar, och den som öppnar den först kommer in som $name. Den visas inte igen."
+  def linkHow(name: String) = s"Skicka den bara till $name. Den fungerar en gång, inom ${Protocol.InviteDays} dagar, och den som öppnar den först kommer in. Den visas inte igen."
+  val clientLink    = "Länk till en klient till"
+  val clientLinkHow = s"Öppna den i en annan webbläsare där du vill använda snallo, till exempel i telefonen. Den fungerar en gång, inom ${Protocol.InviteDays} dagar. Ge den inte till någon annan: den som öppnar den kommer in som du."
   val copy   = "Kopiera"
   val copied = "Kopierad"
   val share  = "Dela"
@@ -176,14 +287,22 @@ object SwedishTexts extends Texts:
   def notice(notice: Notice) = notice match
     case Notice.LinkNotUsed => "Du använder redan snallo i den här webbläsaren, så länken användes inte. Den fungerar fortfarande för den som ska ha den."
     case Notice.NotDone(Reason.NotAllowed) => "Det får du inte göra."
-    case Notice.NoAnswer                   => "Anslutningen bröts innan länken var klar. Försök igen när du är ansluten."
+    case Notice.NotDone(Reason.PathTaken)  => "Det finns redan något med det namnet."
+    case Notice.NotDone(Reason.BadInvite)  => "Länken går inte att använda. Den är redan använd, för gammal eller inte fullständig."
+    case Notice.NoAnswer                   => "Anslutningen bröts innan det var klart. Försök igen när du är ansluten."
     case Notice.NotDone(_)                 => "Det gick inte."
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters tecken för långt"
   val earlier      = "Visa tidigare snallar"
-  val noSnalls     = "Inga snallar än. En snall är ett meddelande på snallo. Skriv den första!"
+  def noSnalls(audience: Audience) = audience match
+    case Audience.OnlyMe   => "Det här är din egen kanal, och bara du kan se den. Skriv en snall för att komma ihåg något! Spara inga lösenord här, för den som sköter servern skulle kunna läsa dem."
+    case Audience.Members  => "Inga snallar än. En snall är ett meddelande på snallo. Skriv den första!"
+    case Audience.Everyone => "Inga snallar än. Här kan du be om hjälp med snallo. Alla snallianer kan läsa och svara."
   val newSnalls    = "Nya snallar ↓"
-  val writeSnall   = "Skriv en snall"
+  def writeSnall(audience: Audience) = audience match
+    case Audience.OnlyMe   => "Snalla dig själv"
+    case Audience.Members  => "Skriv en snall"
+    case Audience.Everyone => "Snalla till alla"
   val send         = "Snalla"
   val sending      = "Skickar…"
   val waitsForConnection = "Skickas när du är ansluten"

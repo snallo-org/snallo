@@ -23,10 +23,10 @@ class CoreSuite extends munit.FunSuite:
       saved ++= effects.filter { case _: (SaveChange | SaveEntry) => true; case _ => false }
       effects
 
-    val family: ChannelId =
-      val (s, effects) = core.createChannel(state, "family")
+    val help: LeafId =
+      val (s, effects) = core.createForEveryone(state, Tree.Help)
       state = s; keep(effects)
-      state.registry.channels.keys.head
+      state.registry.leaves.keys.head
 
     def invite(inviteFor: InviteFor): InviteCode =
       val (s, effects, code) = core.invite(state, inviteFor)
@@ -54,54 +54,176 @@ class CoreSuite extends munit.FunSuite:
       case Vector(ToClient.Welcome(_, challenge)) => challenge
       case other => fail(s"unexpected: $other")
 
-    def accept(code: InviteCode, client: TestClient): (ConnectionId, ToClient.SignedIn) =
+    def accept(code: InviteCode, client: TestClient, name: String = "Alma"): (ConnectionId, ToClient.SignedIn) =
       val c = connect()
-      answers(c, ToServer.AcceptInvite(code, client.key, client.sign(challenge(c)))) match
+      answers(c, ToServer.AcceptInvite(code, client.key, client.sign(challenge(c)), Some(profile(name)))) match
         case Vector(signedIn: ToClient.SignedIn) => (c, signedIn)
         case other => fail(s"unexpected: $other")
 
-    def newSnallian(name: String, invitedBy: Option[SnallianId]): (ConnectionId, ToClient.SignedIn) =
-      accept(invite(InviteFor.NewSnallian(name, invitedBy)), TestClient())
+    def newSnallian(name: String, invitedBy: Option[SnallianId] = None, leaf: Option[LeafId] = None): (ConnectionId, ToClient.SignedIn) =
+      accept(invite(InviteFor.Person(name, invitedBy, leaf)), TestClient(), name)
+
+    /** A channel in the branch of the Snallian. */
+    def create(by: ConnectionId, path: String): LeafId =
+      answers(by, ToServer.CreateLeaf(Path.read(path).get, LeafType.Channel)).collectFirst { case ToClient.LeafChanged(leaf) => leaf.id }
+        .getOrElse(fail(s"$path was not created"))
+
+    def inviteTo(leaf: LeafId, by: ConnectionId, name: String): InviteCode = answers(by, ToServer.Invite(leaf, name)) match
+      case Vector(ToClient.Invited(_, code)) => code
+      case other => fail(s"unexpected: $other")
 
     /** The registry that a restarted server would have. */
     def restored: Registry = saved.collect { case SaveChange(c) => c }.foldLeft(Registry())(_.updated(_))
 
+  private def profile(name: String) = Profile(UserId.from(name).get, name)
   private def text(s: String) = Content.Plain(s)
-  private def snall(channel: ChannelId, sendId: String, s: String) = ToServer.Snall(channel, SendId(sendId), text(s))
+  private def snall(channel: LeafId, sendId: String, s: String) = ToServer.Snall(channel, SendId(sendId), text(s))
 
   private def isFailed(answers: Vector[ToClient], reason: Reason, sendId: Option[SendId] = None)(using munit.Location) =
     assertEquals(answers, Vector(ToClient.Failed(reason, sendId)))
 
-  test("inviteLink: an invited person becomes a Snallian, and the others are told"):
+  test("inviteLink: an invited person becomes a Snallian with a channel of their own"):
     val f = Fixture()
-    val (alma, almaIn) = f.newSnallian("Alma", None)
+    val (_, almaIn) = f.newSnallian("Alma")
     val (_, boIn) = f.newSnallian("Bo", Some(almaIn.snallian))
-    assertEquals(boIn.snallians.map(_.name).toSet, Set("Alma", "Bo"))
-    assertEquals(boIn.channels.map(_.name), Seq("family"))
-    assertEquals(f.state.registry.snallians(boIn.snallian).invitedBy, Some(almaIn.snallian))
+    assertEquals(boIn.snallians.map(_.name), Seq("Bo")) // they have not met yet
+    assertEquals(boIn.leaves.map(_.path.text), Seq("/snallian/bo/me", "/snallo/help"))
+    assertEquals(f.state.registry.inviters, Map(boIn.snallian -> almaIn.snallian))
 
-    val c = f.connect()
-    val cia = TestClient()
-    val code = f.invite(InviteFor.NewSnallian("Cia", Some(almaIn.snallian)))
-    val effects = f.send(c, ToServer.AcceptInvite(code, cia.key, cia.sign(f.challenge(c))))
-    val told = effects.collect { case Send(to, ToClient.SnallianJoined(m)) => to -> m.name }
-    assert(told.contains(alma -> "Cia"))
-    assert(!told.exists(_._1 == c))
+  test("inviteToChannel: a new person joins both snallo and the channel, and the members are told"):
+    val f = Fixture()
+    val (alma, almaIn) = f.newSnallian("Alma")
+    val (stranger, _) = f.newSnallian("Eve")
+    val family = f.create(alma, "/snallian/alma/family")
+    val code = f.inviteTo(family, alma, "Lillebror")
+    val (c, bo) = (f.connect(), TestClient())
+    assertEquals(
+      { f.challenge(c); f.answers(c, ToServer.LookAtInvite(code)) },
+      Vector(ToClient.InviteFound(code, InviteInfo.ForPerson("Lillebror", Some("Alma"), Path.read("/snallian/alma/family")))),
+    )
+    val effects = f.send(c, ToServer.AcceptInvite(code, bo.key, bo.sign(f.challenge(c)), Some(profile("Bo"))))
     assert(effects.head.isInstanceOf[SaveChange], "saved before anyone is told")
+    val in = effects.collectFirst { case Send(`c`, in: ToClient.SignedIn) => in }.get
+    assertEquals(in.leaves.map(_.path.text), Seq("/snallian/alma/family", "/snallian/bo/me", "/snallo/help"))
+    assertEquals(in.snallians.map(_.name), Seq("Alma", "Bo"))
+    assertEquals(in.leaves.head.members, Seq(almaIn.snallian, in.snallian))
+    assertEquals(effects.collect { case Send(`alma`, ToClient.LeafChanged(leaf)) => leaf }, Vector(in.leaves.head))
+    assertEquals(effects.collect { case Send(`alma`, ToClient.Introduced(who)) => who.map(_.name) }, Vector(Seq("Alma", "Bo")))
+    assertEquals(effects.collect { case Send(`stranger`, m) => m }, Vector.empty)
+    assertEquals(f.restored, f.state.registry)
+
+  test("inviteToChannel: someone who already is a Snallian joins the channel with the link, and it works once"):
+    val f = Fixture()
+    val ((alma, _), (bo, boIn), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"), f.newSnallian("Eve"))
+    val family = f.create(alma, "/snallian/alma/family")
+    f.send(alma, snall(family, "1", "before"))
+    val code = f.inviteTo(family, alma, "Bo")
+    assertEquals(f.answers(bo, ToServer.LookAtInvite(code)).size, 1)
+    val joined = f.answers(bo, ToServer.JoinLeaf(code))
+    assertEquals(joined.collect { case ToClient.LeafChanged(leaf) => leaf.members.last }, Vector(boIn.snallian))
+    assertEquals(joined.collect { case ToClient.Introduced(who) => who.map(_.name) }, Vector(Seq("Alma", "Bo")))
+    f.answers(bo, ToServer.ReadLatest(family, 10)) match
+      case Vector(ToClient.Entries(_, entries, _)) => assertEquals(entries.size, 1)
+      case other => fail(s"unexpected: $other")
+    isFailed(f.answers(eve, ToServer.JoinLeaf(code)), BadInvite)
+    assertEquals(f.restored, f.state.registry)
+
+  test("inviteToChannel: a link that is not for a channel cannot be used by someone who already is a Snallian"):
+    val f = Fixture()
+    val (alma, almaIn) = f.newSnallian("Alma")
+    for inviteFor <- Seq(InviteFor.Person("Bo", None, None), InviteFor.NewClient(almaIn.snallian)) do
+      val code = f.invite(inviteFor)
+      isFailed(f.answers(alma, ToServer.JoinLeaf(code)), NotAllowed)
+      assert(f.answers(alma, ToServer.LookAtInvite(code)).head.isInstanceOf[ToClient.InviteFound]) // it still works
+
+  test("othersCannotSee: a leaf of others gets the same answer as one that does not exist, and nothing from it is sent"):
+    val f = Fixture()
+    val ((alma, almaIn), (eve, eveIn)) = (f.newSnallian("Alma"), f.newSnallian("Eve"))
+    val family = f.create(alma, "/snallian/alma/family")
+    val me = almaIn.leaves.find(l => Tree.isMe(l.path)).get.id
+    for hidden <- Seq(family, me) do
+      val receivers = f.send(alma, snall(hidden, "1", "secret")).collect { case Send(to, _) => to }
+      assertEquals(receivers, Vector(alma))
+    for leaf <- Seq(family, me, LeafId("none")) do
+      isFailed(f.answers(eve, snall(leaf, "1", "hi")), UnknownLeaf, Some(SendId("1")))
+      isFailed(f.answers(eve, ToServer.Invite(leaf, "Eve")), UnknownLeaf)
+      for m <- Seq(ToServer.ReadLatest(leaf, 10), ToServer.ReadAfter(leaf, EntryNr(0), 10), ToServer.ReadBefore(leaf, EntryNr(9), 10)) do
+        isFailed(f.answers(eve, m), UnknownLeaf)
+    assert(!eveIn.toString.contains("alma"))
+
+  test("noteToSelf: nobody can be invited to me, and only an owner can invite"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    isFailed(f.answers(alma, ToServer.Invite(almaIn.leaves.head.id, "Bo")), NotAllowed)
+    isFailed(f.answers(alma, ToServer.Invite(f.help, "Bo")), NotAllowed)
+    val family = f.create(alma, "/snallian/alma/family")
+    f.answers(bo, ToServer.JoinLeaf(f.inviteTo(family, alma, "Bo")))
+    isFailed(f.answers(bo, ToServer.Invite(family, "Eve")), NotAllowed)
+    isFailed(f.answers(alma, ToServer.Invite(family, "")), BadMessage)
+
+  test("channelOwner: a leaf is created in one's own branch, once, and there is a limit"):
+    val f = Fixture()
+    val ((alma, _), (_, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    def create(path: String) = f.answers(alma, ToServer.CreateLeaf(Path.read(path).get, LeafType.Channel))
+    for path <- Seq("/snallian/bo/family", "/snallo/party", "/open/alma", "/snallian/alma/a/b", "/other") do isFailed(create(path), NotAllowed)
+    f.create(alma, "/snallian/alma/family")
+    for path <- Seq("/snallian/alma/family", "/snallian/alma/me") do isFailed(create(path), PathTaken)
+    for i <- 3 to Protocol.MaxNbrOfOwnLeaves do f.create(alma, s"/snallian/alma/c$i")
+    isFailed(create("/snallian/alma/more"), NotAllowed)
+    assertEquals(f.restored, f.state.registry)
+
+  test("chooseUserId: a taken or reserved userid gets a suggestion, and cannot be used"):
+    val f = Fixture()
+    val (_, _) = f.newSnallian("Alma")
+    val code = f.invite(InviteFor.Person("Alma", None, None))
+    val (c, d) = (f.connect(), TestClient())
+    f.challenge(c)
+    for (wanted, suggested) <- Seq("alma" -> "alma2", "bo" -> "bo", "admin" -> "admin2", "a" -> "a2") do
+      assertEquals(f.answers(c, ToServer.CheckUserId(code, UserId(wanted))), Vector(ToClient.UserIdChecked(UserId(wanted), UserId(suggested))))
+    isFailed(f.answers(c, ToServer.CheckUserId(code, UserId("Å"))), BadUserId)
+    isFailed(f.answers(c, ToServer.CheckUserId(InviteCode("guess"), UserId("alma"))), BadInvite) // strangers find out nothing
+    for bad <- Seq(None, Some("alma"), Some("admin"), Some("Å"), Some("")) do
+      val profile = bad.map(b => Profile(UserId(b), "Alma"))
+      isFailed(f.answers(c, ToServer.AcceptInvite(code, d.key, d.sign(f.challenge(c)), profile)), BadUserId)
+    isFailed(f.answers(c, ToServer.AcceptInvite(code, d.key, d.sign(f.challenge(c)), Some(Profile(UserId("alma2"), "")))), BadMessage)
+    val (_, in) = f.accept(code, d, "Alma2") // the link still works
+    assertEquals(in.leaves.head.path.text, "/snallian/alma2/me")
+
+  test("askForHelp: everyone can read and write in help, and the writer is introduced once"):
+    val f = Fixture()
+    val ((alma, _), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    def heardByBo(sendId: String) = f.send(alma, snall(f.help, sendId, "Hjälp!")).collect { case Send(`bo`, m) => m }
+    heardByBo("1") match
+      case Vector(ToClient.Introduced(Seq(who)), _: ToClient.Entries) => assertEquals(who.name, "Alma")
+      case other => fail(s"unexpected: $other")
+    assertEquals(heardByBo("2").size, 1)
+    assertEquals(f.newSnallian("Cia")._2.snallians.map(_.name), Seq("Alma", "Cia"))
+
+  test("strangerIsRefused: someone with an invitation may take some time, but not others"):
+    val f = Fixture()
+    val code = f.invite(InviteFor.Person("Alma", None, None))
+    val c = f.connect()
+    isFailed(f.answers(c, ToServer.LookAtInvite(code)), BadMessage) // Hello comes first
+    f.challenge(c)
+    isFailed(f.answers(c, ToServer.LookAtInvite(InviteCode("guess"))), BadInvite)
+    assert(!f.state.connections(c).mayStay)
+    f.answers(c, ToServer.LookAtInvite(code))
+    assert(f.state.connections(c).mayStay)
+    isFailed(f.answers(c, ToServer.ReadLatest(f.help, 1)), NotSignedIn)
 
   test("linkWorksOnce: a used, wrong or empty code is refused"):
     val f = Fixture()
-    val code = f.invite(InviteFor.NewSnallian("Alma", None))
+    val code = f.invite(InviteFor.Person("Alma", None, None))
     f.accept(code, TestClient())
     for bad <- Seq(code, InviteCode("guess"), InviteCode("")) do
       val (c, d) = (f.connect(), TestClient())
-      isFailed(f.answers(c, ToServer.AcceptInvite(bad, d.key, d.sign(f.challenge(c)))), BadInvite)
+      isFailed(f.answers(c, ToServer.AcceptInvite(bad, d.key, d.sign(f.challenge(c)), Some(profile("Eve")))), BadInvite)
     assertEquals(f.state.registry.snallians.size, 1)
 
   test("inviteLink: a client that never got the answer can use its link again, but no other client can"):
     val f = Fixture()
     val phone = TestClient()
-    val code = f.invite(InviteFor.NewSnallian("Alma", None))
+    val code = f.invite(InviteFor.Person("Alma", None, None))
     val (first, before) = f.accept(code, phone)
     f.disconnect(first)
     val savedBefore = f.saved
@@ -111,58 +233,45 @@ class CoreSuite extends munit.FunSuite:
     assertEquals(f.restored, f.state.registry)
     val c = f.connect()
     // Someone else who knows both the code and the public key of the phone, but not the private key.
-    isFailed(f.answers(c, ToServer.AcceptInvite(code, phone.key, TestClient().sign(f.challenge(c)))), BadSignature)
+    isFailed(f.answers(c, ToServer.AcceptInvite(code, phone.key, TestClient().sign(f.challenge(c)), Some(profile("Eve")))), BadSignature)
 
   test("inviteLink: an invitation can be used for a week, but a client that has joined is not affected"):
     val f = Fixture()
-    val (used, inTime, tooLate) = (f.invite(InviteFor.NewSnallian("Alma", None)), f.invite(InviteFor.NewSnallian("Bo", None)), f.invite(InviteFor.NewSnallian("Cai", None)))
+    val (used, inTime, tooLate) = (f.invite(InviteFor.Person("Alma", None, None)), f.invite(InviteFor.Person("Bo", None, None)), f.invite(InviteFor.Person("Cai", None, None)))
     val phone = TestClient()
     f.accept(used, phone)
     f.wait(days = 6.99)
-    f.accept(inTime, TestClient())
+    f.accept(inTime, TestClient(), "Bo")
     f.wait(days = 0.02)
     val (c, d) = (f.connect(), TestClient())
-    isFailed(f.answers(c, ToServer.AcceptInvite(tooLate, d.key, d.sign(f.challenge(c)))), BadInvite)
+    isFailed(f.answers(c, ToServer.AcceptInvite(tooLate, d.key, d.sign(f.challenge(c)), Some(profile("Eve")))), BadInvite)
     f.accept(used, phone)
 
   test("inviteLink: a failed signature does not use up the invitation"):
     val f = Fixture()
-    val code = f.invite(InviteFor.NewSnallian("Alma", None))
+    val code = f.invite(InviteFor.Person("Alma", None, None))
     val (c, d) = (f.connect(), TestClient())
     f.challenge(c)
-    isFailed(f.answers(c, ToServer.AcceptInvite(code, d.key, d.sign(Challenge("other")))), BadSignature)
+    isFailed(f.answers(c, ToServer.AcceptInvite(code, d.key, d.sign(Challenge("other")), Some(profile("Eve")))), BadSignature)
     f.accept(code, d)
 
-  test("inviteLink: only an admin can invite new snallians, and the name has to be valid"):
+  test("clientKey: a Snallian can add a client of their own, but not for anyone else"):
     val f = Fixture()
-    val (alma, almaIn) = f.newSnallian("Alma", None)
-    val (bo, _) = f.newSnallian("Bo", Some(almaIn.snallian))
-    isFailed(f.answers(bo, ToServer.Invite("Cia")), NotAllowed)
-    isFailed(f.answers(alma, ToServer.Invite("")), BadMessage)
-    f.answers(alma, ToServer.Invite("Cia")) match
-      case Vector(ToClient.Invited("Cia", code)) => assertEquals(f.accept(code, TestClient())._2.snallians.size, 3)
+    val ((alma, _), (bo, boIn)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    for other <- Seq(boIn.snallian, SnallianId("nobody")) do isFailed(f.answers(alma, ToServer.InviteClient(other)), NotAllowed)
+    f.answers(bo, ToServer.InviteClient(boIn.snallian)) match
+      case Vector(ToClient.Invited("Bo", code)) =>
+        val (_, in) = f.accept(code, TestClient())
+        assertEquals(in.snallian, boIn.snallian)
+        assertNotEquals(in.client, boIn.client)
       case other => fail(s"unexpected: $other")
-
-  test("clientKey: a Snallian can add a client of their own, and an admin can do it for anyone"):
-    val f = Fixture()
-    val (alma, almaIn) = f.newSnallian("Alma", None)
-    val (bo, boIn) = f.newSnallian("Bo", Some(almaIn.snallian))
-    isFailed(f.answers(bo, ToServer.InviteClient(almaIn.snallian)), NotAllowed)
-    isFailed(f.answers(alma, ToServer.InviteClient(SnallianId("nobody"))), NotAllowed)
-    for inviter <- Seq(bo, alma) do
-      f.answers(inviter, ToServer.InviteClient(boIn.snallian)) match
-        case Vector(ToClient.Invited("Bo", code)) =>
-          val (_, in) = f.accept(code, TestClient())
-          assertEquals(in.snallian, boIn.snallian)
-          assertNotEquals(in.client, boIn.client)
-        case other => fail(s"unexpected: $other")
     assertEquals(f.state.registry.snallians.size, 2)
-    assertEquals(f.state.registry.clients.size, 4)
+    assertEquals(f.state.registry.clients.size, 3)
 
   test("clientKey: a client can sign in again, but not with the key of another client"):
     val f = Fixture()
     val almasPhone = TestClient()
-    val (first, in) = f.accept(f.invite(InviteFor.NewSnallian("Alma", None)), almasPhone)
+    val (first, in) = f.accept(f.invite(InviteFor.Person("Alma", None, None)), almasPhone)
     f.disconnect(first)
     val c = f.connect()
     isFailed(f.answers(c, ToServer.SignIn(in.client, TestClient().sign(f.challenge(c)))), BadSignature)
@@ -172,7 +281,7 @@ class CoreSuite extends munit.FunSuite:
   test("copiedLoginIsUseless: a challenge works once, and only in its own connection"):
     val f = Fixture()
     val phone = TestClient()
-    val (first, in) = f.accept(f.invite(InviteFor.NewSnallian("Alma", None)), phone)
+    val (first, in) = f.accept(f.invite(InviteFor.Person("Alma", None, None)), phone)
     f.disconnect(first)
     val c = f.connect()
     val signature = phone.sign(f.challenge(c))
@@ -184,7 +293,7 @@ class CoreSuite extends munit.FunSuite:
 
   test("clientKey: keys that are malformed or on another curve are refused"):
     val f = Fixture()
-    val code = f.invite(InviteFor.NewSnallian("Alma", None))
+    val code = f.invite(InviteFor.Person("Alma", None, None))
     val other = TestClient("secp384r1")
     for (key, sign) <- Seq[(PublicKey, Challenge => Signature)](
       (other.key, other.sign),
@@ -196,65 +305,67 @@ class CoreSuite extends munit.FunSuite:
       (TestClient().key, _ => Signature("AAAA")),
     ) do
       val c = f.connect()
-      isFailed(f.answers(c, ToServer.AcceptInvite(code, key, sign(f.challenge(c)))), BadSignature)
+      isFailed(f.answers(c, ToServer.AcceptInvite(code, key, sign(f.challenge(c)), Some(profile("Eve")))), BadSignature)
 
   test("strangerIsRefused: nothing can be read or written without signing in"):
     val f = Fixture()
-    val (_, almaIn) = f.newSnallian("Alma", None)
+    val (_, almaIn) = f.newSnallian("Alma")
     val c = f.connect()
     for hasSaidHello <- Seq(false, true) do
       if hasSaidHello then f.challenge(c)
-      isFailed(f.answers(c, snall(f.family, "x", "hi")), NotSignedIn, Some(SendId("x")))
+      isFailed(f.answers(c, snall(f.help, "x", "hi")), NotSignedIn, Some(SendId("x")))
       for m <- Seq(
-        ToServer.ReadLatest(f.family, 10),
-        ToServer.ReadAfter(f.family, EntryNr(0), 10),
-        ToServer.ReadBefore(f.family, EntryNr(9), 10),
-        ToServer.Invite("Eve"),
+        ToServer.ReadLatest(f.help, 10),
+        ToServer.ReadAfter(f.help, EntryNr(0), 10),
+        ToServer.ReadBefore(f.help, EntryNr(9), 10),
+        ToServer.Invite(f.help, "Eve"),
+        ToServer.CreateLeaf(Tree.Snallians / "eve" / "x", LeafType.Channel),
+        ToServer.JoinLeaf(InviteCode("guess")),
         ToServer.InviteClient(almaIn.snallian),
       ) do isFailed(f.answers(c, m), NotSignedIn)
-    assertEquals(f.state.logs(f.family).entries.size, 0)
+    assertEquals(f.state.logs(f.help).entries.size, 0)
 
   test("strangerIsRefused: someone who is not signed in gets no snalls from others"):
     val f = Fixture()
-    val (alma, _) = f.newSnallian("Alma", None)
+    val (alma, _) = f.newSnallian("Alma")
     val stranger = f.connect()
     f.challenge(stranger)
-    val receivers = f.send(alma, snall(f.family, "a1", "secret")).collect { case Send(to, _) => to }
-    assertEquals(receivers, Vector(alma))
+    val receivers = f.send(alma, snall(f.help, "a1", "secret")).collect { case Send(to, _) => to }
+    assertEquals(receivers.toSet, Set(alma))
 
-  test("familyChannel: a snall is saved, and then sent to everyone who is signed in, also the writer"):
+  test("familyChannel: a snall is saved, and then sent to everyone who can see it, also the writer"):
     val f = Fixture()
-    val (alma, almaIn) = f.newSnallian("Alma", None)
+    val (alma, almaIn) = f.newSnallian("Alma")
     val (bo, _) = f.newSnallian("Bo", Some(almaIn.snallian))
-    val effects = f.send(alma, snall(f.family, "a1", "Hej!"))
-    val entry = f.state.logs(f.family).entries.head
-    assertEquals(effects.head, SaveEntry(f.family, entry))
-    assertEquals(effects.tail.toSet, Set(alma, bo).map(Send(_, ToClient.Entries(f.family, Seq(entry), EntryNr(1)))))
+    val effects = f.send(alma, snall(f.help, "a1", "Hej!"))
+    val entry = f.state.logs(f.help).entries.head
+    assertEquals(effects.head, SaveEntry(f.help, entry))
+    assertEquals(effects.tail.filterNot { case Send(_, _: ToClient.Introduced) => true; case _ => false }.toSet, Set(alma, bo).map(Send(_, ToClient.Entries(f.help, Seq(entry), EntryNr(1)))))
 
   test("sendAgainSafely: a snall that is sent twice is saved once"):
     val f = Fixture()
-    val (alma, almaIn) = f.newSnallian("Alma", None)
+    val (alma, almaIn) = f.newSnallian("Alma")
     val (bo, _) = f.newSnallian("Bo", Some(almaIn.snallian))
-    f.send(alma, snall(f.family, "1", "Hej!"))
-    val again = f.send(alma, snall(f.family, "1", "Hej!"))
-    assertEquals(again, Vector(Send(alma, ToClient.Entries(f.family, f.state.logs(f.family).entries, EntryNr(1)))))
-    f.send(bo, snall(f.family, "1", "Hej du!")) // the same sendId from another Snallian is another snall
-    assertEquals(f.state.logs(f.family).entries.size, 2)
+    f.send(alma, snall(f.help, "1", "Hej!"))
+    val again = f.send(alma, snall(f.help, "1", "Hej!"))
+    assertEquals(again, Vector(Send(alma, ToClient.Entries(f.help, f.state.logs(f.help).entries, EntryNr(1)))))
+    f.send(bo, snall(f.help, "1", "Hej du!")) // the same sendId from another Snallian is another snall
+    assertEquals(f.state.logs(f.help).entries.size, 2)
 
   test("familyChannel: snalls that break the rules are not saved, and the client is told which one"):
     val f = Fixture()
-    val (alma, _) = f.newSnallian("Alma", None)
-    isFailed(f.answers(alma, snall(f.family, "1", " ")), BadMessage, Some(SendId("1")))
-    isFailed(f.answers(alma, snall(f.family, "", "hi")), BadMessage, Some(SendId("")))
-    isFailed(f.answers(alma, snall(ChannelId("no"), "1", "hi")), UnknownChannel, Some(SendId("1")))
-    isFailed(f.answers(alma, ToServer.ReadLatest(ChannelId("no"), 1)), UnknownChannel)
-    assertEquals(f.state.logs(f.family).entries.size, 0)
+    val (alma, _) = f.newSnallian("Alma")
+    isFailed(f.answers(alma, snall(f.help, "1", " ")), BadMessage, Some(SendId("1")))
+    isFailed(f.answers(alma, snall(f.help, "", "hi")), BadMessage, Some(SendId("")))
+    isFailed(f.answers(alma, snall(LeafId("no"), "1", "hi")), UnknownLeaf, Some(SendId("1")))
+    isFailed(f.answers(alma, ToServer.ReadLatest(LeafId("no"), 1)), UnknownLeaf)
+    assertEquals(f.state.logs(f.help).entries.size, 0)
 
   test("savedHistory: a Snallian who has been away can ask for what was missed"):
     val f = Fixture()
-    val (alma, _) = f.newSnallian("Alma", None)
-    for i <- 1 to 5 do f.send(alma, snall(f.family, s"$i", s"nr $i"))
-    f.answers(alma, ToServer.ReadAfter(f.family, EntryNr(2), 2)) match
+    val (alma, _) = f.newSnallian("Alma")
+    for i <- 1 to 5 do f.send(alma, snall(f.help, s"$i", s"nr $i"))
+    f.answers(alma, ToServer.ReadAfter(f.help, EntryNr(2), 2)) match
       case Vector(ToClient.Entries(_, entries, lastNr)) =>
         assertEquals(entries.map(_.nr.value), Seq(3L, 4L))
         assertEquals(lastNr, EntryNr(5))
@@ -277,7 +388,7 @@ class CoreSuite extends munit.FunSuite:
 
   test("serverLeakGivesNoLogin: what is saved has no invitation codes, and is enough to restore the registry"):
     val f = Fixture()
-    val (_, almaIn) = f.newSnallian("Alma", None)
-    val code = f.invite(InviteFor.NewSnallian("Bo", Some(almaIn.snallian)))
+    val (_, almaIn) = f.newSnallian("Alma")
+    val code = f.invite(InviteFor.Person("Bo", Some(almaIn.snallian), None))
     assert(!f.saved.toString.contains(code.value))
     assertEquals(f.restored, f.state.registry)

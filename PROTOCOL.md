@@ -19,25 +19,34 @@ This is how a snallo client talks to the server. The requirements are in
 | `type` | Fields | Meaning |
 |---|---|---|
 | `Hello` | `version` | First message. The protocol version of the client. |
-| `AcceptInvite` | `code`, `key`, `signature` | Use an invitation, with the public key of the new client. |
+| `LookAtInvite` | `code` | Ask what an invitation is for, without using it. |
+| `CheckUserId` | `code`, `userId` | Ask if a userid is free. Only for someone with an invitation. |
+| `AcceptInvite` | `code`, `key`, `signature`, `profile` | Use an invitation, with the public key of the new client. `profile` is the userid and the name of a new Snallian, and null for one more client. |
 | `SignIn` | `client`, `signature` | Sign in with a client that has already joined. |
-| `Invite` | `name` | Create an invitation for a new Snallian. In alpha only an admin may do this. |
-| `InviteClient` | `snallian` | Create an invitation for one more client of a Snallian. Snallians may do this for themselves, and an admin for anyone. |
-| `Snall` | `channel`, `sendId`, `content` | Send a snall, which is what a message on snallo is called. The same `sendId` again gives no duplicate. |
-| `ReadLatest` | `channel`, `maxNbrOfItems` | Ask for the newest entries. |
-| `ReadAfter` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
-| `ReadBefore` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly before number `nr`, to scroll back. |
+| `JoinLeaf` | `code` | Use an invitation to a leaf, for someone who already is a Snallian. |
+| `CreateLeaf` | `path`, `leafType` | Create a leaf in one's own branch. |
+| `Invite` | `leaf`, `name` | Create an invitation to a leaf. Only its owner may do this. |
+| `InviteClient` | `snallian` | Create an invitation for one more client. Snallians may only do this for themselves. |
+| `Snall` | `leaf`, `sendId`, `content` | Send a snall, which is what a message on snallo is called. The same `sendId` again gives no duplicate. |
+| `ReadLatest` | `leaf`, `maxNbrOfItems` | Ask for the newest entries. |
+| `ReadAfter` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
+| `ReadBefore` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly before number `nr`, to scroll back. |
 
 ```json
 {"type":"Hello","version":2}
-{"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B"}
+{"type":"LookAtInvite","code":"kX3v"}
+{"type":"CheckUserId","code":"kX3v","userId":"alma"}
+{"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B","profile":{"userId":"alma","name":"Alma"}}
+{"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B","profile":null}
 {"type":"SignIn","client":"d1","signature":"q80B"}
-{"type":"Invite","name":"Alma"}
+{"type":"JoinLeaf","code":"kX3v"}
+{"type":"CreateLeaf","path":"/snallian/alma/family","leafType":"Channel"}
+{"type":"Invite","leaf":"c1","name":"Bo"}
 {"type":"InviteClient","snallian":"m1"}
-{"type":"Snall","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
-{"type":"ReadLatest","channel":"c1","maxNbrOfItems":50}
-{"type":"ReadAfter","channel":"c1","nr":41,"maxNbrOfItems":50}
-{"type":"ReadBefore","channel":"c1","nr":41,"maxNbrOfItems":50}
+{"type":"Snall","leaf":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
+{"type":"ReadLatest","leaf":"c1","maxNbrOfItems":50}
+{"type":"ReadAfter","leaf":"c1","nr":41,"maxNbrOfItems":50}
+{"type":"ReadBefore","leaf":"c1","nr":41,"maxNbrOfItems":50}
 ```
 
 ## Server to client (`ToClient`)
@@ -45,28 +54,52 @@ This is how a snallo client talks to the server. The requirements are in
 | `type` | Fields | Meaning |
 |---|---|---|
 | `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
-| `SignedIn` | `snallian`, `client`, `snallians`, `channels` | The client is accepted. Who you are, who the Snallians are, and the channels. |
-| `SnallianJoined` | `snallian` | A new Snallian has joined. |
-| `Invited` | `name`, `code` | Answer to `Invite` and `InviteClient`: the name of the Snallian, and the code to put in the link. |
-| `Entries` | `channel`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the channel. |
+| `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name that the inviter wrote, who the inviter is, and the path of the leaf. The last two can be null. `ForClient` has the name of the Snallian. |
+| `UserIdChecked` | `userId`, `suggestion` | Answer to `CheckUserId`. The suggestion is the same userid if it is free, and otherwise one that is. |
+| `SignedIn` | `snallian`, `client`, `snallians`, `leaves` | The client is accepted. Who you are, the Snallians you meet somewhere, and the leaves you can see. |
+| `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
+| `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member. |
+| `Invited` | `name`, `code` | Answer to `Invite` and `InviteClient`: who it is for, and the code to put in the link. |
+| `Entries` | `leaf`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the leaf. |
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
 {"type":"Welcome","version":2,"challenge":"9fQz"}
-{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","name":"Alma","invitedBy":null}],"channels":[{"id":"c1","name":"family"}]}
-{"type":"SnallianJoined","snallian":{"id":"m2","name":"Bo","invitedBy":"m1"}}
+{"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","name":"Bo","by":"Alma","path":"/snallian/alma/family"}}
+{"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
+{"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
+{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","userId":"alma","name":"Alma"}],"leaves":[{"id":"c2","path":"/snallian/alma/me","leafType":"Channel","owner":"m1","members":["m1"]},{"id":"c3","path":"/snallo/help","leafType":"Channel","owner":null,"members":[]}]}
+{"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
+{"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
-{"type":"Entries","channel":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
+{"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
 {"type":"Failed","reason":"BadInvite","sendId":null}
 {"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
 ```
+
+## The Snallo Tree
+
+Everything that is written on snallo is in a **leaf** of the Snallo Tree. The only type of leaf so far is `Channel`. A leaf has
+an `id` that never changes, and a **path** that says where it is and who can see it:
+
+| Path | Who can read and write |
+|---|---|
+| `/snallian/alma/me` | Only Alma. Nobody can be invited. |
+| `/snallian/alma/family` | The members, which are Alma and those she has invited with a link. |
+| `/snallo/help` | All Snallians. |
+
+- Each name in a path has 1 to 30 of the characters `a`-`z`, `0`-`9` and `_`.
+- Snallians can create leaves directly in their own branch, such as `/snallian/alma`, and own what they create.
+- A leaf that a Snallian may not see gives the same answer as one that does not exist: `UnknownLeaf`.
+- The path is also the address in the web browser.
 
 ## Limits
 
 | What | At most |
 |---|---|
 | The text of a snall | 4000 UTF-16 units |
-| A name | 40 UTF-16 units |
+| The name of a person | 40 UTF-16 units |
+| Leaves that one Snallian owns | 100 |
 | `sendId` | 64 UTF-16 units |
 | Age of an invitation | 7 days |
 | Connections from one address at the same time | 20 |
@@ -78,7 +111,8 @@ An address that has reached one of the limits for addresses gets the HTTP status
 failed attempt the connection is also closed. All IPv6 addresses with the same first 64 bits count as one address.
 
 A message to the server that is larger than 32 KiB is not answered: the connection is closed. The connection is also closed
-after `Failed` with `WrongVersion`, when a client has not signed in after 60 seconds, and when it has neither sent anything
+after `Failed` with `WrongVersion`, when a client has not signed in after 60 seconds and has not
+shown an invitation that can be used, and when it has neither sent anything
 nor answered a WebSocket ping for 75 seconds. The server sends a ping every 25 seconds.
 
 ## Signing in
@@ -112,9 +146,19 @@ nothing else happens. For all other keys the code is used up.
 The code of an invitation is placed after `#` in the link. Browsers do not send that part to the server when they
 load the page, so it does not end up in log files.
 
+## New to snallo
+
+1. After `Welcome` the client sends `LookAtInvite`, to show who has invited the person to what. The code is not used yet.
+2. The person chooses a name and a **userid**. The client asks with `CheckUserId` if the userid is free. It follows the same rule
+   as a name in a path, has at least 2 characters, cannot be changed later, and is never given to anyone else.
+3. The client sends `AcceptInvite`. If someone else took the userid in between, the answer is `BadUserId`, and the code still works.
+4. The new Snallian gets the leaf `me`, and becomes a member of the leaf of the invitation, if it was for one.
+
+Someone who already is a Snallian signs in as usual, and sends `LookAtInvite` and then `JoinLeaf`.
+
 ## Coming back after a break
 
-Entries in a channel are numbered 1, 2, 3 and so on. A new client sends `ReadLatest`. After that it remembers the last
+Entries in a leaf are numbered 1, 2, 3 and so on. A new client sends `ReadLatest`. After that it remembers the last
 number it has seen, and sends `ReadAfter` with that number when it is connected again. While the last number it gets is
 lower than `lastNr` there is more to read. The server never sends more than 200 entries at a time.
 
@@ -133,4 +177,3 @@ If a client is unsure whether a snall was sent, it sends it again with the same 
 ## Open questions
 
 - How does a Snallian withdraw a client that has been lost or stolen?
-- Who may see who has invited whom? In this version all Snallians can.

@@ -18,7 +18,7 @@ class TestServer:
   def start(): Unit =
     val eventStore = EventStore.open(dir).orFail
     val store = StateStore(eventStore)
-    val state = Admin(store, RealEnv).loadWithFamilyChannel().orFail
+    val state = Admin(store, RealEnv).loadWithHelp().orFail
     val server = SnalloServer(config, state, store, RealEnv, SnalloServer.Limits(),
       onUnexpected = e => problem = Some(e), onFatal = e => problem = Some(e))
     server.start()
@@ -31,7 +31,7 @@ class TestServer:
     running = None
     problem.foreach(throw _)
 
-  /** An invitation link for an admin. The server must not be running. */
+  /** An invitation link for someone who is not invited to a channel. The server must not be running. */
   def adminLink(name: String): String =
     val eventStore = EventStore.open(dir).orFail
     try config.inviteLink(Admin(StateStore(eventStore), RealEnv).inviteAdmin(name).orFail) finally eventStore.close()

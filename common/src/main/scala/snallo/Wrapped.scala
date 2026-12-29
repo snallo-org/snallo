@@ -2,7 +2,7 @@ package snallo
 
 import language.experimental.safe
 
-/** A kind of text or number with a type of its own, so that a Snallian cannot be mixed up with a channel. */
+/** A kind of text or number with a type of its own, so that a Snallian cannot be mixed up with a leaf. */
 trait Wrapped[A]:
   opaque type Type = A
   def apply(value: A): Type = value
@@ -42,8 +42,8 @@ type UserId = UserId.Type
 object ClientId extends Wrapped[String]
 type ClientId = ClientId.Type
 
-object ChannelId extends Wrapped[String]
-type ChannelId = ChannelId.Type
+object LeafId extends Wrapped[String]
+type LeafId = LeafId.Type
 
 /** The secret part of an invitation link. */
 object InviteCode extends Wrapped[String]

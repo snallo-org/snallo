@@ -54,3 +54,7 @@ class EventLogSuite extends munit.FunSuite:
   test("familyChannel: a snall that is sent again is found, also when another Snallian has used the same sendId"):
     assertEquals(log.findSnall(alma, SendId("a1")).map(_.nr), Some(EntryNr(1)))
     assertEquals(log.findSnall(bo, SendId("a1")), None)
+
+  test("askForHelp: it is known who has written"):
+    assertEquals(log.writers, Set(alma, bo))
+    assert(log.hasSnallBy(bo) && !log.hasSnallBy(SnallianId("m3")))

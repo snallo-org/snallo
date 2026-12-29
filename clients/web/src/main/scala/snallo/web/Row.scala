@@ -19,17 +19,17 @@ enum Row:
     case Waiting(outgoing, _)   => s"waiting ${outgoing.sendId.value}"
 
 object Row:
-  def all(state: ClientState, channel: ChannelId, language: Language): Vector[Row] =
+  def all(state: ClientState, leaf: LeafId, language: Language): Vector[Row] =
     val rows = Vector.newBuilder[Row]
     var previous = Option.empty[(String, SnallianId)]
-    for case Entry(nr, Event.Snalled(by, at, _, Content.Plain(text))) <- state.history(channel).entries do
+    for case Entry(nr, Event.Snalled(by, at, _, Content.Plain(text))) <- state.history(leaf).entries do
       val date = new js.Date(at.value.toDouble)
       val day = dayFormats(language).format(date).asInstanceOf[String]
       if !previous.exists(_._1 == day) then rows += Day(day)
       val name = state.snallian(by).fold(language.texts.unknown)(_.name)
       rows += Written(nr, name, state.me.contains(by), !previous.contains((day, by)), timeFormat.format(date).asInstanceOf[String], text)
       previous = Some((day, by))
-    rows ++= state.outbox.filter(_.channel == channel).map(Waiting(_, state.isOnline))
+    rows ++= state.outbox.filter(_.leaf == leaf).map(Waiting(_, state.isOnline))
     rows.result()
 
   // Dates have words, so they follow the language. The clock is the one that the web browser is used to.

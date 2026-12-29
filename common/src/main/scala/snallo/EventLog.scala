@@ -2,7 +2,7 @@ package snallo
 
 import language.experimental.safe
 
-/** Everything that has happened in one place, such as a channel, oldest first. Each channel has its own log. */
+/** Everything that has happened in one leaf, oldest first. Each leaf has its own log. */
 case class EventLog(entries: Vector[Entry] = Vector.empty):
 
   def lastNr: EntryNr = EntryNr(entries.size)
@@ -33,3 +33,15 @@ case class EventLog(entries: Vector[Entry] = Vector.empty):
     entries.reverseIterator.find: entry =>
       entry.event match
         case Event.Snalled(b, _, s, _) => b == by && s == sendId
+
+  def hasSnallBy(snallian: SnallianId): Boolean =
+    entries.reverseIterator.exists: entry =>
+      entry.event match
+        case Event.Snalled(by, _, _, _) => by == snallian
+
+  /** Everyone who has written something. */
+  def writers: Set[SnallianId] =
+    entries.map: entry =>
+      entry.event match
+        case Event.Snalled(by, _, _, _) => by
+    .toSet

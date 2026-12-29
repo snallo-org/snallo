@@ -128,7 +128,7 @@ class SnalloServer(
     def save(effect: Effect): Unit =
       try effect match
         case Effect.SaveChange(change)        => store.save(change)
-        case Effect.SaveEntry(channel, entry) => store.save(channel, entry)
+        case Effect.SaveEntry(leaf, entry)    => store.save(leaf, entry)
         case _: (Effect.Send | Effect.Close)  => ()
       catch case NonFatal(e) => throw CannotSave(e)
 
@@ -140,9 +140,9 @@ class SnalloServer(
     def tick(): Unit =
       visitors.tidy()
       for (id, client) <- clients do
-        val isSignedIn = state.connections.get(id).exists(_.client.isDefined)
+        val mayStay = state.connections.get(id).exists(_.mayStay)
         val now = System.nanoTime()
-        val isTooLate = !isSignedIn && now - client.openedAt > limits.signIn.toNanos
+        val isTooLate = !mayStay && now - client.openedAt > limits.signIn.toNanos
         val isGone = now - client.heardAt > limits.idle.toNanos
         // Not a polite close, since someone could then stay by not answering it.
         if isTooLate || isGone then client.session.disconnect()
@@ -222,7 +222,7 @@ object SnalloServer:
 
   /** @param tick   how often the server checks that clients are still there
     * @param idle   a client that has not been heard from for this long is disconnected
-    * @param signIn a client that has not signed in after this long is disconnected
+    * @param signIn a client that has neither signed in nor shown an invitation after this long is disconnected
     * @param connectionsPerPlace how many connections there can be from one address at the same time
     * @param failuresPerPlace    after this many failed attempts to sign in during `failurePeriod`, an address has to wait
     */

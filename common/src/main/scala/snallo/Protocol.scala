@@ -13,6 +13,9 @@ object Protocol:
   /** The server never sends more entries than this at a time, even if a client asks for more. */
   val MaxNbrOfItems = 200
 
+  /** How many leaves a Snallian can own. */
+  val MaxNbrOfOwnLeaves = 100
+
   /** An invitation can be used for this long. */
   val InviteDays = 7
 
@@ -22,23 +25,40 @@ object Protocol:
 /** From a client to the server. */
 enum ToServer:
   case Hello(version: Int)
-  case AcceptInvite(code: InviteCode, key: PublicKey, signature: Signature)
+  case LookAtInvite(code: InviteCode)
+  case CheckUserId(code: InviteCode, userId: UserId)
+  case AcceptInvite(code: InviteCode, key: PublicKey, signature: Signature, profile: Option[Profile])
   case SignIn(client: ClientId, signature: Signature)
-  case Invite(name: String)
+  case JoinLeaf(code: InviteCode)
+  case CreateLeaf(path: Path, leafType: LeafType)
+  case Invite(leaf: LeafId, name: String)
   case InviteClient(snallian: SnallianId)
-  case Snall(channel: ChannelId, sendId: SendId, content: Content)
-  case ReadLatest(channel: ChannelId, maxNbrOfItems: Int)
-  case ReadAfter(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)
-  case ReadBefore(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)
+  case Snall(leaf: LeafId, sendId: SendId, content: Content)
+  case ReadLatest(leaf: LeafId, maxNbrOfItems: Int)
+  case ReadAfter(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)
+  case ReadBefore(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)
 
 /** From the server to a client. */
 enum ToClient:
   case Welcome(version: Int, challenge: Challenge)
-  case SignedIn(snallian: SnallianId, client: ClientId, snallians: Seq[Snallian], channels: Seq[Channel])
-  case SnallianJoined(snallian: Snallian)
+  case InviteFound(code: InviteCode, invite: InviteInfo)
+  case UserIdChecked(userId: UserId, suggestion: UserId)
+  case SignedIn(snallian: SnallianId, client: ClientId, snallians: Seq[Snallian], leaves: Seq[Leaf])
+  case Introduced(snallians: Seq[Snallian])
+  case LeafChanged(leaf: Leaf)
   case Invited(name: String, code: InviteCode)
-  case Entries(channel: ChannelId, entries: Seq[Entry], lastNr: EntryNr)
+  case Entries(leaf: LeafId, entries: Seq[Entry], lastNr: EntryNr)
   case Failed(reason: Reason, sendId: Option[SendId])
 
+/** What someone who has the link may know about an invitation. */
+enum InviteInfo:
+  /** @param name what the inviter calls the person
+    * @param by   the name of the inviter, if it was a Snallian
+    * @param path of the leaf that the person is invited to, if any
+    */
+  case ForPerson(name: String, by: Option[String], path: Option[Path])
+  /** One more client of the Snallian with this name. */
+  case ForClient(name: String)
+
 enum Reason:
-  case WrongVersion, BadInvite, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownChannel, BadMessage
+  case WrongVersion, BadInvite, BadUserId, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownLeaf, PathTaken, BadMessage

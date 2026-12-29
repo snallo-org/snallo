@@ -1,7 +1,7 @@
 package snallo.web
 
-import snallo.InviteCode
-import snallo.client.{ClientRunner, ClientState, Input}
+import snallo.{InviteCode, Path}
+import snallo.client.{Access, ClientRunner, ClientState, Input}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -20,6 +20,7 @@ object Main:
       height := "100%",
       child <-- Settings.language.map(View(state.signal, _, client.receive).element),
       child.maybe <-- Settings.dialog,
+      state.signal.map(shownPath).distinct --> (_.foreach(showInAddress)),
       Settings.language --> (l => dom.document.documentElement.setAttribute("lang", l.code)),
     ))
 
@@ -29,8 +30,24 @@ object Main:
     // A link that is opened in a tab that already shows snallo does not load the page again by itself.
     dom.window.addEventListener("hashchange", (_: dom.Event) => if inviteCode.isDefined then dom.window.location.reload())
 
+    dom.window.addEventListener("popstate", (_: dom.Event) => client.receive(Input.GoTo(pathInAddress)))
+
     followKeyboard()
-    client.start(inviteCode)
+    client.start(inviteCode, pathInAddress)
+
+  private def pathInAddress: Option[Path] = Path.read(dom.window.location.pathname)
+
+  private def shownPath(state: ClientState): Option[Path] = state.access match
+    case _: Access.Joined if state.me.isDefined => state.leaf.map(_.path).orElse(state.place)
+    case _                                      => None
+
+  /** The button of the web browser for going back goes to the leaf before. */
+  private def showInAddress(path: Path): Unit =
+    val location = dom.window.location
+    if location.pathname != path.text then
+      // The user has not gone anywhere if the address was only that of the branch.
+      if location.pathname == "/" || pathInAddress.exists(path.isIn) then dom.window.history.replaceState(null, "", path.text + location.hash)
+      else dom.window.history.pushState(null, "", path.text)
 
   /** On an iPhone the keyboard covers the page instead of making it lower, so the page has to be told how much is visible. */
   private def followKeyboard(): Unit =

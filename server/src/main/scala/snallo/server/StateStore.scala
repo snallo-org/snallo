@@ -8,20 +8,20 @@ class StateStore(store: EventStore):
   import StateStore.given
 
   private val registryLog = "registry"
-  private def channelLog(id: ChannelId): String = s"channel-${id.value}"
+  private def leafLog(id: LeafId): String = s"leaf-${id.value}"
 
   /** Left says what is wrong with the files. */
   def load(): Either[String, State] =
     for
       changes <- store.readAll[Change](registryLog)
       registry = changes.foldLeft(Registry())(_.updated(_))
-      logs    <- EventStore.allOrFirstProblem(registry.channels.keys.toVector.map(id => loadChannel(id).map(id -> _)))
+      logs    <- EventStore.allOrFirstProblem(registry.leaves.keys.toVector.map(id => loadLog(id).map(id -> _)))
     yield State(registry, logs.toMap)
 
-  private def loadChannel(id: ChannelId): Either[String, EventLog] =
+  private def loadLog(id: LeafId): Either[String, EventLog] =
     for
-      entries <- store.readAll[Entry](channelLog(id))
-      _       <- Either.cond(isInOrder(entries), (), s"The entries of ${channelLog(id)} are not numbered 1, 2, 3 and so on.")
+      entries <- store.readAll[Entry](leafLog(id))
+      _       <- Either.cond(isInOrder(entries), (), s"The entries of ${leafLog(id)} are not numbered 1, 2, 3 and so on.")
     yield EventLog(entries)
 
   private def isInOrder(entries: Vector[Entry]): Boolean =
@@ -29,7 +29,7 @@ class StateStore(store: EventStore):
 
   def save(change: Change): Unit = store.append(registryLog, change)
 
-  def save(channel: ChannelId, entry: Entry): Unit = store.append(channelLog(channel), entry)
+  def save(leaf: LeafId, entry: Entry): Unit = store.append(leafLog(leaf), entry)
 
 /** How changes are written on disk. As in the protocol, names in the code are names in the files. */
 object StateStore:

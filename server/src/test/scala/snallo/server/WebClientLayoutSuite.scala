@@ -9,13 +9,15 @@ class WebClientLayoutSuite extends BrowserSuite:
     server.start()
     val client = browser.newClient(390, 700, isPhone = true)
     val alma = join(client, link)
+    create(alma, "family")
+    waitForPlace(alma, "/snallian/alma/family")
     def distance = alma.eval("(() => { const l = document.querySelector('.log'); return l.scrollHeight - l.scrollTop - l.clientHeight })()").num
     say(alma, "nr 1")
     waitForTexts(alma, "nr 1")
     val rest = 2 to 130
     server.stop()
     // Written straight to the file, as if by the server, since that is quicker.
-    val file = java.nio.file.Files.list(server.dir).filter(_.getFileName.toString.startsWith("channel-")).findFirst.get
+    val file = java.nio.file.Files.list(server.dir).filter(p => p.getFileName.toString.startsWith("leaf-") && java.nio.file.Files.size(p) > 0).findFirst.get
     val first = java.nio.file.Files.readString(file)
     java.nio.file.Files.writeString(file, first + rest.map: n =>
       first.replace("\"nr\":1,", s"\"nr\":$n,").replace("nr 1", s"nr $n").replaceFirst("\"sendId\":\"", s"\"sendId\":\"$n-")
@@ -44,7 +46,7 @@ class WebClientLayoutSuite extends BrowserSuite:
     assert((topAfter - topBefore).abs < 60, s"$topBefore $topAfter")
 
     // A new snall does not disturb someone who is reading earlier ones.
-    val bo = join(browser.newClient(1280, 800), { alma.click(".show-members"); val l = invite(alma, "Bo"); alma.click(".show-members"); l })
+    val bo = join(browser.newClient(1280, 800), { alma.click(".show-members"); val l = invite(alma, "Bo"); alma.click(".show-members"); l }, "Bo")
     say(bo, "nytt")
     alma.waitForText("New snalls")
     assert(distance > 500)
@@ -60,7 +62,9 @@ class WebClientLayoutSuite extends BrowserSuite:
     import f.*
     val link = server.adminLink("Alma")
     server.start()
-    val alma = join(browser.newClient(1280, 800), link)
+    val alma = join(browser.newClient(1280, 800), link, "Alma Beatrice Cecilia Davidsson")
+    create(alma, "en_kanal_med_ett_langt_namn_123")
+    alma.waitForText("en_kanal_med_ett_langt_namn_12")
     say(alma, "https://example.org/" + "long" * 60)
     say(alma, "En vanlig mening som är lite längre, så att den behöver flera rader på en telefon. " * 3)
     say(alma, "مرحبا بالعالم")
@@ -71,6 +75,12 @@ class WebClientLayoutSuite extends BrowserSuite:
       alma.setDark(name == "phone")
       fits(alma, name)
       alma.savePicture(s"size-$name")
+      alma.click(".place")
+      alma.waitFor("!!document.querySelector('.places button')")
+      fits(alma, s"$name, places")
+      alma.savePicture(s"size-$name-places")
+      alma.press("Escape", 27)
+      alma.waitFor("!document.querySelector('.box')")
       if width < 700 then
         alma.click(".show-members")
         fits(alma, s"$name, members")
@@ -83,3 +93,15 @@ class WebClientLayoutSuite extends BrowserSuite:
         alma.press("Escape", 27)
         alma.waitFor("!document.querySelector('.box')")
         alma.click(".show-members")
+
+  browserTest("narrowAndWide: the form for a new Snallian fits"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    for (language, code) <- Seq("sv-SE" -> "sv", "en-GB" -> "en") do
+      val tab = browser.newClient(320, 480, isPhone = true, languages = language).open(link)
+      tab.write(".join input[name=name]", "Alma Beatrice Cecilia Davidsson")
+      tab.waitFor("!document.querySelector('.front button.main').disabled")
+      val tooWide = tab.eval("document.documentElement.scrollWidth - innerWidth").num
+      assertEquals(tooWide, 0.0)
+      tab.savePicture(s"join-tiny-$code")

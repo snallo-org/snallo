@@ -44,6 +44,11 @@ The table at [snallo.org](https://snallo.org/#words) is for users, and the code 
 
 - `Snallian`: someone who uses snallo. A **member** is a Snallian who takes part in a channel, so use that word only about channels.
 - `Client`: a place where a Snallian uses snallo, with a key of its own, such as one web browser. Not a computer or a phone.
+- **Leaf**: a place in the Snallo Tree where something is written. A channel is the only `LeafType` so far. Say leaf in rules that hold for
+  all types, and never node, since that is something else in JavaScript. A **branch** has leaves, such as `/snallian/alma`.
+- `Path`: where a leaf is. `Tree` has the rules for what a path means, such as who can see what is there. A leaf is referred to by its
+  `LeafId` and not by its path, so that it can be moved some day.
+- **Userid**: unique, part of paths, and never changed or used again. The name of a Snallian is what others see, and need not be unique.
 - **Snall**: what someone has written in a channel. A **message** is what clients and servers send to each other, see `Protocol.scala`.
 
 ## Good to know

@@ -14,7 +14,8 @@ object Json extends upickle.AttributeTagged:
 
   given ReadWriter[SnallianId] = text(SnallianId)
   given ReadWriter[ClientId]   = text(ClientId)
-  given ReadWriter[ChannelId]  = text(ChannelId)
+  given ReadWriter[LeafId]  = text(LeafId)
+  given ReadWriter[UserId]     = text(UserId)
   given ReadWriter[InviteCode] = text(InviteCode)
   given ReadWriter[PublicKey]  = text(PublicKey)
   given ReadWriter[Challenge]  = text(Challenge)
@@ -23,12 +24,17 @@ object Json extends upickle.AttributeTagged:
   given ReadWriter[EntryNr]    = number(EntryNr)
   given ReadWriter[Millis]     = number(Millis)
 
+  given ReadWriter[Path] = readwriter[String].bimap(_.text, text => Path.read(text).getOrElse(throw upickle.core.Abort("not a path")))
+
   given ReadWriter[Snallian] = ReadWriter.derived
-  given ReadWriter[Channel]  = ReadWriter.derived
+  given ReadWriter[Profile]  = ReadWriter.derived
+  given ReadWriter[LeafType] = ReadWriter.derived
+  given ReadWriter[Leaf]     = ReadWriter.derived
   given ReadWriter[Content]  = ReadWriter.derived
   given ReadWriter[Event]    = ReadWriter.derived
   given ReadWriter[Entry]    = ReadWriter.derived
   given ReadWriter[Reason]   = ReadWriter.derived
+  given ReadWriter[InviteInfo] = ReadWriter.derived
   given ReadWriter[ToServer] = ReadWriter.derived
   given ReadWriter[ToClient] = ReadWriter.derived
 

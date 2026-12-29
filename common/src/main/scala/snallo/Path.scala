@@ -50,6 +50,10 @@ object Path:
     "ae" -> "æ", "oe" -> "œ", "ss" -> "ß", "th" -> "þ",
   )
 
+/** Who can see a leaf. */
+enum Audience:
+  case OnlyMe, Members, Everyone
+
 /** How the Snallo Tree is arranged. The path tells who can see a leaf. */
 object Tree:
   /** What belongs to each Snallian. Private: only members see a leaf here. */
@@ -71,7 +75,8 @@ object Tree:
 
   def isMe(path: Path): Boolean = path.branch.branch == Snallians && path.name == Me
 
-  def isForEveryone(path: Path): Boolean = path.isIn(Snallo)
+  def audience(path: Path): Audience =
+    if path.isIn(Snallo) then Audience.Everyone else if isMe(path) then Audience.OnlyMe else Audience.Members
 
   /** For now directly in one's own branch only. */
   def mayCreate(userId: UserId, path: Path): Boolean = path.branch == home(userId) && Path.isNameOk(path.name)

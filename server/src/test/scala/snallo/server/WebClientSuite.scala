@@ -2,32 +2,92 @@ package snallo.server
 
 class WebClientSuite extends BrowserSuite:
 
-  browserTest("sendAndReceive, comeBackLater, linkWorksOnce: a family chats, and the server is restarted"): f =>
+  browserTest("noteToSelf: a new Snallian writes a note, and it is there after a restart"): f =>
     import f.*
-    val almasLink = server.adminLink("Alma")
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newClient(390, 844, isPhone = true, languages = "sv-SE"), link, "Åsa Öst", connected = "Ansluten")
+    waitForPlace(alma, "/snallian/asaost/me")
+    alma.waitForText("Det här är din egen kanal")
+    assert(alma.isTrue("(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.place .name'))"), "me is cut off")
+    alma.savePicture("me-empty-swedish")
+    say(alma, "köp mjölk")
+    waitForTexts(alma, "köp mjölk")
+    server.stop()
+    server.start()
+    alma.reload()
+    waitForTexts(alma, "köp mjölk")
+    alma.click(".show-members")
+    alma.waitForText("Bara du. Ingen annan kan bjudas in hit.")
+    assert(alma.isTrue("!document.querySelector('.members form')"))
+    alma.savePicture("me-members-swedish")
+
+  browserTest("chooseUserId: the userid follows the name, and gets a number if it is taken"): f =>
+    import f.*
+    val links = (1 to 2).map(_ => server.adminLink("Alma"))
+    server.start()
+    join(browser.newClient(390, 844), links(0), "Alma Al")
+    val tab = browser.newClient(390, 844, isPhone = true).open(links(1))
+    def userId = tab.eval("document.querySelector('input[name=userid]').value").str
+    tab.waitForText("Your name")
+    assert(tab.isTrue("document.querySelector('.front button.main').disabled"))
+    tab.write("input[name=name]", "Alma Al")
+    tab.waitForText("almaal2 is free")
+    assertEquals(userId, "almaal2")
+    tab.savePicture("join-suggestion")
+    def replace(text: String) =
+      tab.click("input[name=userid]")
+      tab.eval("document.querySelector('input[name=userid]').select()")
+      tab.command("Input.insertText")("text" -> text)
+    replace("Admin")
+    tab.waitForText("admin cannot be used")
+    assert(tab.isTrue("document.querySelector('.front button.main').disabled"))
+    replace("alma_1")
+    tab.waitForText("alma_1 is free")
+    replace("almaal")
+    tab.click(".suggestion")
+    tab.waitForText("almaal2 is free")
+    tab.click(".front button.main")
+    waitForPlace(tab, "/snallian/almaal2/me")
+
+  browserTest("inviteToChannel, sendAndReceive, comeBackLater, linkWorksOnce: a family chats, and the server is restarted"): f =>
+    import f.*
+    val (almasLink, ciasLink) = (server.adminLink("Alma"), server.adminLink("Cia"))
     server.start()
     val (computer, phone) = (browser.newClient(1280, 800), browser.newClient(390, 844, isPhone = true))
-    val almaFront = computer.open(almasLink)
-    almaFront.waitForText("Welcome to snallo")
-    almaFront.savePicture("join-wide")
-    almaFront.click(".front button.main")
-    almaFront.waitForText("No snalls yet")
-    val alma = almaFront
-    assertEquals(alma.eval("location.href").str, s"http://localhost:${server.port}/", "the code is still in the address")
+    val alma = computer.open(almasLink)
+    alma.waitForText("Welcome to snallo")
+    alma.write(".join input[name=name]", "Alma")
+    alma.waitForText("alma is free")
+    alma.savePicture("join-wide")
+    alma.click(".front button.main")
+    waitForPlace(alma, "/snallian/alma/me")
+    assertEquals(alma.eval("location.hash").str, "", "the code is still in the address")
+    create(alma, "Familjen Öst")
+    waitForPlace(alma, "/snallian/alma/familjen_ost")
+    alma.waitForText("No snalls yet")
     val bosLink = invite(alma, "Bo")
 
     val bo = phone.open(bosLink)
-    bo.waitForText("Welcome to snallo")
+    bo.waitForText("Alma invites you to /snallian/alma/familjen_ost")
     bo.savePicture("join-narrow")
+    bo.write(".join input[name=name]", "Bo")
     bo.click(".front button.main")
-    bo.waitForText("Connected")
+    waitForPlace(bo, "/snallian/alma/familjen_ost")
     alma.waitFor("[...document.querySelectorAll('.members li')].some(e => e.textContent.includes('Bo'))")
+
+    val cia = join(browser.newClient(1280, 800), ciasLink, "Cia") // already a Snallian when she gets a link
+    cia.go(invite(alma, "Cia"))
+    cia.waitForText("Alma invites you to /snallian/alma/familjen_ost")
+    cia.savePicture("offer-wide")
+    cia.click(".box button.main")
+    waitForPlace(cia, "/snallian/alma/familjen_ost")
 
     say(alma, "Hej Bo! 😀")
     waitForTexts(bo, "Hej Bo! 😀")
     val nasty = "<img src=x onerror=alert(1)>\n<b>två rader</b>"
     say(bo, nasty)
-    waitForTexts(alma, "Hej Bo! 😀", nasty)
+    for tab <- Seq(alma, cia) do waitForTexts(tab, "Hej Bo! 😀", nasty)
 
     server.stop()
     alma.waitForText("Not connected")
@@ -38,21 +98,52 @@ class WebClientSuite extends BrowserSuite:
     waitForTexts(bo, "Hej Bo! 😀", nasty, "skrivet utan nät")
     waitForTexts(alma, "Hej Bo! 😀", nasty, "skrivet utan nät")
 
-    bo.reload() // the client is remembered, and the history is still there
+    bo.reload() // the client is remembered, and so is the place and the history
     waitForTexts(bo, "Hej Bo! 😀", nasty, "skrivet utan nät")
     val eve = browser.newClient(390, 844, isPhone = true).open(bosLink)
-    eve.click(".front button.main")
     eve.waitForText("This link cannot be used")
     bo.savePicture("chat-narrow")
     alma.savePicture("chat-wide")
 
+  browserTest("openByPath, othersCannotSee, askForHelp: the path is an address, and shows only what one may see"): f =>
+    import f.*
+    val links = Seq("Alma", "Bo").map(server.adminLink)
+    server.start()
+    def at(path: String) = s"http://localhost:${server.port}$path"
+    val alma = join(browser.newClient(1280, 800), links(0))
+    val bo = join(browser.newClient(390, 844, isPhone = true), links(1), "Bo")
+    create(alma, "family")
+    waitForPlace(alma, "/snallian/alma/family")
+    goTo(alma, "/snallo/help")
+    alma.eval("history.back()")
+    waitForPlace(alma, "/snallian/alma/family")
+    alma.eval("history.forward()")
+    waitForPlace(alma, "/snallo/help")
+    say(alma, "Hur gör man?")
+    goTo(bo, "/snallo/help")
+    waitForTexts(bo, "Hur gör man?")
+    bo.waitForText("Alma") // they have not met before
+    bo.go(at("/snallo"))
+    waitForPlace(bo, "/snallo/help")
+    for path <- Seq("/snallian/alma/family", "/snallian/alma/other", "/open/alma") do
+      bo.go(at(path))
+      bo.waitForText("There is nothing here that you can see")
+    bo.savePicture("nothing-narrow")
+    bo.click(".nothing button")
+    waitForPlace(bo, "/snallian/bo/me")
+    bo.click(".place")
+    bo.waitForText("Where do you want to go?")
+    assert(!bo.pageText.contains("alma"))
+    bo.savePicture("places-narrow")
+
   browserTest("clientKey: opening someone else's link, one's own old link or two tabs does no harm"): f =>
     import f.*
-    val almasLink = server.adminLink("Alma")
+    val (almasLink, bosLink) = (server.adminLink("Alma"), server.adminLink("Bo"))
     server.start()
     val computer = browser.newClient(1280, 800)
     val (alma, secondTab) = (computer.open(almasLink), computer.open(almasLink))
     secondTab.waitForText("Welcome to snallo")
+    for tab <- Seq(alma, secondTab) do tab.write(".join input[name=name]", "Alma")
     alma.click(".front button.main")
     alma.waitForText("Connected")
     secondTab.click(".front button.main") // the key of the first tab must not be replaced
@@ -60,7 +151,6 @@ class WebClientSuite extends BrowserSuite:
     say(secondTab, "from the second tab")
     waitForTexts(alma, "from the second tab")
 
-    val bosLink = invite(alma, "Bo")
     alma.go(bosLink)
     alma.waitForText("the link was not used")
     alma.click(".box button")
@@ -68,7 +158,7 @@ class WebClientSuite extends BrowserSuite:
     alma.go(almasLink)
     alma.waitForText("Connected")
     assert(!alma.pageText.contains("the link was not used"))
-    join(browser.newClient(390, 844), bosLink)
+    join(browser.newClient(390, 844), bosLink, "Bo")
 
     val stranger = browser.newClient(390, 844).open(s"http://localhost:${server.port}/")
     stranger.waitForText("You need an invitation")
@@ -85,16 +175,17 @@ class WebClientSuite extends BrowserSuite:
       opened.onerror = failed
     })""")
     alma.go(link)
+    alma.write(".join input[name=name]", "Alma")
     alma.click(".front button.main")
     alma.waitForText("Connected")
 
-  browserTest("addOwnClient: a member adds a phone, and snalls are shown on both"): f =>
+  browserTest("addOwnClient: a Snallian adds a phone, and snalls are shown on both"): f =>
     import f.*
     val link = server.adminLink("Alma")
     server.start()
     val computer = join(browser.newClient(1280, 800), link)
-    computer.click(".members li button")
-    val phone = join(browser.newClient(390, 844, isPhone = true), takeLink(computer))
+    computer.click(".you button")
+    val phone = joinAgain(browser.newClient(390, 844, isPhone = true), takeLink(computer))
     say(phone, "från telefonen")
     waitForTexts(computer, "från telefonen")
     assert(computer.isTrue("!!document.querySelector('.snall.own')"))
@@ -111,8 +202,8 @@ class WebClientSuite extends BrowserSuite:
     waitForTexts(alma, "en\ntvå")
     assertEquals(alma.eval("document.querySelector('textarea').value").str, "")
 
-    alma.click(".members li button")
-    val phone = join(browser.newClient(390, 844, isPhone = true), takeLink(alma))
+    alma.click(".you button")
+    val phone = joinAgain(browser.newClient(390, 844, isPhone = true), takeLink(alma))
     phone.write("textarea", "ett")
     phone.press("Enter", 13)
     phone.command("Input.insertText")("text" -> "två")

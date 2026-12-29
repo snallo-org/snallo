@@ -7,8 +7,8 @@ object Main:
     """Usage: [--config <file>] <command>
       |
       |  run                    start the server
-      |  invite-admin <name>    print an invitation link for an admin
-      |  invite-client <name>   print an invitation link for a new client of a Snallian
+      |  invite-admin <name>    print an invitation link for the first Snallian, or for someone else that no Snallian invites
+      |  invite-client <userid> print an invitation link for a new client of a Snallian
       |  try-mail <address>     send a test mail, also while the server is running
       |
       |Stop the server before using the commands that print a link. Settings are read from the given file, or from snallo.conf in the
@@ -35,7 +35,7 @@ object Main:
     command match
       case Seq("run")                 => withStore((config, store) => run(config, store))
       case Seq("invite-admin", name)  => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteAdmin(name)))
-      case Seq("invite-client", name) => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteClient(name)))
+      case Seq("invite-client", id)   => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteClient(id)))
       case Seq("try-mail", address)   => tryMail(configFile, address)
       case _                          => Left(usage)
 
@@ -51,7 +51,7 @@ object Main:
 
   /** Returns when the process is asked to stop. */
   private def run(config: Config, store: StateStore): Either[String, Unit] =
-    for state <- Admin(store, RealEnv).loadWithFamilyChannel() yield
+    for state <- Admin(store, RealEnv).loadWithHelp() yield
       val server = SnalloServer(config, state, store, RealEnv, SnalloServer.Limits(),
         onUnexpected = e => System.err.println(s"Unexpected error, one client was disconnected: ${Problem.describe(e)}"),
         onFatal = e =>

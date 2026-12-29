@@ -1,5 +1,6 @@
 package snallo.server
 
+import snallo.{Path, Tree}
 import org.eclipse.jetty.http.{HttpHeader, HttpMethod, HttpStatus}
 import org.eclipse.jetty.server.{Handler, Request, Response}
 import org.eclipse.jetty.util.Callback
@@ -38,9 +39,14 @@ class WebClientHandler(origin: String) extends Handler.Abstract.NonBlocking:
     "frame-ancestors 'none'",
   ).mkString("; ")
 
+  /** The page is the same for all places in the tree. It is not known here who asks, so nothing tells if there is a leaf. */
+  private def pageAt(address: String): Option[Page] =
+    val isInTree = Path.read(address).exists(path => Tree.Branches.exists(branch => path == branch || path.isIn(branch)))
+    pages.get(if isInTree then "/" else address)
+
   override def handle(request: Request, response: Response, callback: Callback): Boolean =
     val isRead = HttpMethod.GET.is(request.getMethod) || HttpMethod.HEAD.is(request.getMethod)
-    pages.get(Request.getPathInContext(request)).filter(_ => isRead) match
+    pageAt(Request.getPathInContext(request)).filter(_ => isRead) match
       case None       => Response.writeError(request, response, callback, HttpStatus.NOT_FOUND_404)
       case Some(page) => answer(page, request, response, callback)
     true

@@ -21,15 +21,22 @@ class StoreSuite extends munit.FunSuite:
     try use(store) finally store.close()
 
   private val at = Millis(1798041600000L)
-  private val alma = Snallian(SnallianId("m1"), "Åsa 😀", invitedBy = None)
-  private val channel = Channel(ChannelId("c1"), "family")
+  private val alma = Snallian(SnallianId("m1"), UserId("asa"), "Åsa 😀")
+  private val bo = Snallian(SnallianId("m2"), UserId("bo"), "Bo")
+  private def leaf(id: String, path: String, owner: Snallian) =
+    Leaf(LeafId(id), snallo.Path.read(path).get, LeafType.Channel, Some(owner.id), Seq(owner.id))
+  private val (channel, me, bosMe) = (leaf("c1", "/snallian/asa/family", alma), leaf("c2", "/snallian/asa/me", alma), leaf("c3", "/snallian/bo/me", bo))
   private val phone = Client(ClientId("d1"), alma.id, PublicKey("k1"))
   private val changes = Vector(
-    Change.ChannelCreated(channel, at),
-    Change.InviteCreated("h1", InviteFor.NewSnallian(alma.name, None), at),
-    Change.SnallianJoined("h1", alma, phone, at),
+    Change.InviteCreated("h1", InviteFor.Person(alma.name, None, None), at),
+    Change.SnallianJoined("h1", alma, None, phone, me, None, at),
+    Change.LeafCreated(channel, at),
     Change.InviteCreated("h2", InviteFor.NewClient(alma.id), at),
     Change.ClientJoined("h2", Client(ClientId("d2"), alma.id, PublicKey("k2")), at),
+    Change.InviteCreated("h3", InviteFor.Person("Bo", Some(alma.id), None), at),
+    Change.SnallianJoined("h3", bo, Some(alma.id), Client(ClientId("d3"), bo.id, PublicKey("k3")), bosMe, None, at),
+    Change.InviteCreated("h4", InviteFor.Person("Bo", Some(alma.id), Some(channel.id)), at),
+    Change.MemberJoined("h4", channel.id, bo.id, at),
   )
   private def entry(nr: Int) =
     Entry(EntryNr(nr), Event.Snalled(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))
@@ -44,25 +51,26 @@ class StoreSuite extends munit.FunSuite:
     withStore(dir): store =>
       val state = StateStore(store).load().orFail
       assertEquals(state.registry, changes.foldLeft(Registry())(_.updated(_)))
-      assertEquals(state.registry.clients.size, 2)
+      assertEquals(state.registry.clients.size, 3)
+      assertEquals(state.registry.leaves(channel.id).members, Seq(alma.id, bo.id))
       assertEquals(state.registry.openInvites.size, 0)
-      assertEquals(state.logs, Map(channel.id -> EventLog(entries)))
+      assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog()))
 
   dirs.test("savedHistory: half a line after a crash is removed, and new entries can be added"): dir =>
-    withStore(dir)(_.append("channel-c1", entry(1)))
-    val file = dir.resolve("channel-c1.jsonl")
+    withStore(dir)(_.append("leaf-c1", entry(1)))
+    val file = dir.resolve("leaf-c1.jsonl")
     for half <- Seq("{", Json.encode(entry(2))) do // also a whole value, if the newline is missing
       Files.writeString(file, half, APPEND)
-      withStore(dir)(store => assertEquals(store.readAll[Entry]("channel-c1"), Right(Vector(entry(1)))))
+      withStore(dir)(store => assertEquals(store.readAll[Entry]("leaf-c1"), Right(Vector(entry(1)))))
     withStore(dir): store =>
-      store.readAll[Entry]("channel-c1")
-      store.append("channel-c1", entry(2))
-      assertEquals(store.readAll[Entry]("channel-c1"), Right(Vector(entry(1), entry(2))))
+      store.readAll[Entry]("leaf-c1")
+      store.append("leaf-c1", entry(2))
+      assertEquals(store.readAll[Entry]("leaf-c1"), Right(Vector(entry(1), entry(2))))
 
   dirs.test("a damaged line in the middle stops the server, and says where it is"): dir =>
-    withStore(dir)(_.append("channel-c1", entry(1)))
-    Files.writeString(dir.resolve("channel-c1.jsonl"), "oops\n" + Json.encode(entry(3)) + "\n", APPEND)
-    val result = withStore(dir)(_.readAll[Entry]("channel-c1"))
+    withStore(dir)(_.append("leaf-c1", entry(1)))
+    Files.writeString(dir.resolve("leaf-c1.jsonl"), "oops\n" + Json.encode(entry(3)) + "\n", APPEND)
+    val result = withStore(dir)(_.readAll[Entry]("leaf-c1"))
     assert(result.left.exists(_.contains("line 2")), result)
 
   dirs.test("a missing entry stops the server"): dir =>
@@ -82,16 +90,16 @@ class StoreSuite extends munit.FunSuite:
     val shared = Files.createDirectory(dir.resolveSibling(s"${dir.getFileName}-shared"))
     Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxr-xr-x"))
     try
-      withStore(shared)(_.append("channel-c1", entry(1)))
-      val file = shared.resolve("channel-c1.jsonl")
+      withStore(shared)(_.append("leaf-c1", entry(1)))
+      val file = shared.resolve("leaf-c1.jsonl")
       assertEquals(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)), "rw-------")
     finally TestServer.deleteAll(shared)
 
   dirs.test("savedHistory: what is already in a file is never changed when more is added"): dir =>
-    val file = dir.resolve("channel-c1.jsonl")
+    val file = dir.resolve("leaf-c1.jsonl")
     for nr <- 1 to 5 do
       val before = if Files.exists(file) then Files.readString(file) else ""
       withStore(dir): store => // opened again each time, as after a restart
-        store.readAll[Entry]("channel-c1")
-        store.append("channel-c1", entry(nr))
+        store.readAll[Entry]("leaf-c1")
+        store.append("leaf-c1", entry(nr))
       assertEquals(Files.readString(file), before + Json.encode(entry(nr)) + "\n")

@@ -1,7 +1,7 @@
 package snallo.web
 
 import snallo.*
-import snallo.client.{Access, ClientState, Input, Invitation, Notice}
+import snallo.client.{Access, ClientState, Input, Invitation, Notice, Offer}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -11,34 +11,41 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
   private val texts = language.texts
 
   val element: HtmlElement =
-    val access = state.map(_.access).distinct
-    // What has been shown once stays while the connection is lost, so that the user can go on reading and writing.
-    val channel = state.map(s => s.access match
-      case _: Access.Joined => s.channels.headOption // there is only one in alpha
-      case _                => None
+    // None when the user is inside. That stays while the connection is lost, so that the user can go on reading and writing.
+    val front = state.map(s => s.access match
+      case _: Access.Joined if s.me.isDefined => None
+      case access                             => Some(access)
     ).distinct
     div(
       height := "100%",
-      child <-- access.combineWith(channel).map:
-        case (_, Some(channel)) => chatPage(channel)
-        case (access, None)     => frontPage(access),
+      child <-- front.map(_.fold(insidePage)(frontPage)),
+      child.maybe <-- state.map(_.offer).distinct.map(_.map(showOffer)),
       child.maybe <-- state.map(_.notice).distinct.map(_.map(showNotice)),
       child.maybe <-- state.map(_.invitation).distinct.map(_.map(showInvitation)),
     )
 
   private def frontPage(access: Access): HtmlElement = access match
-    case Access.Invited(_) =>
-      val isPressed = Var(false)
+    case Access.Invited(_, None) => front(texts.opening, status)
+    case Access.Invited(_, Some(InviteInfo.ForPerson(_, by, path))) =>
       front(
         texts.welcome,
-        p(texts.joinHow),
-        button(
-          cls := "main", tpe := "button", texts.join,
-          disabled <-- isPressed,
-          onClick --> { _ => isPressed.set(true); tell(Input.Join) },
-        ),
+        p(texts.invitedBy(by, path)),
+        JoinForm(state, texts, tell).element,
+        p(cls := "muted", texts.joinHow),
         p(cls := "muted", texts.joinWhere),
         p(cls := "muted", texts.earlyVersion),
+      )
+    case Access.Invited(_, Some(InviteInfo.ForClient(name))) =>
+      val isPressed = Var(false)
+      front(
+        texts.welcomeBack(name),
+        p(texts.newClientHow),
+        button(
+          cls := "main", tpe := "button", texts.useHere,
+          disabled <-- isPressed,
+          onClick --> { _ => isPressed.set(true); tell(Input.Join(None)) },
+        ),
+        p(cls := "muted", texts.joinWhere),
       )
     case Access.NoInvitation  => front(texts.needInvitation, p(texts.needInvitationHow))
     case Access.CannotSaveKey => front(texts.cannotSave, p(texts.cannotSaveHow), reloadButton)
@@ -59,13 +66,14 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
     child.text <-- state.map(_.link).map(texts.status).distinct,
   )
 
-  private def chatPage(channel: Channel): HtmlElement =
+  private def insidePage: HtmlElement =
     val isShowingMembers = Var(false) // only matters on narrow screens, where there is not room for both
+    val places = Places(state, texts, tell)
     div(
       cls := "app",
       headerTag(
         cls := "top",
-        div(cls := "title", h1(channel.name), status),
+        div(cls := "title", places.openButton, status),
         button(
           cls := "show-members", tpe := "button",
           child.text <-- isShowingMembers.signal.map(if _ then texts.backToChat else texts.members),
@@ -76,54 +84,22 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
       mainTag(
         cls := "middle",
         cls("with-members") <-- isShowingMembers,
-        membersPanel,
-        ChannelView(channel.id, state, language, tell).element,
+        MembersPanel(state, texts, tell).element,
+        // Only a new one when another leaf is shown, and not when someone joins.
+        child <-- state.map(_.leaf.map(l => (l.id, l.audience))).distinct.map:
+          case Some((leaf, audience)) => ChannelView(leaf, audience, state, language, tell).element
+          case None                   => nothingHere,
       ),
+      child.maybe <-- places.dialog,
+      state.map(_.leaf.map(_.id)).distinct --> (_ => isShowingMembers.set(false)),
     )
 
-  private def membersPanel: HtmlElement =
-    val canInvite = state.map(s => s.isOnline && !s.isInviting).distinct
-    val shown = state.map(s => (s.snallians.sortBy(_.name.toLowerCase), s.me, s.isAdmin)).distinct
-    val name = Var("")
-    asideTag(
-      cls := "members",
-      h2(texts.members),
-      ul(
-        children <-- shown.map: (members, me, isAdmin) =>
-          members.map: member =>
-            val isMe = me.contains(member.id)
-            li(
-              span(if isMe then s"${member.name} (${texts.you})" else member.name),
-              Option.when(isMe || isAdmin)(button(
-                tpe := "button", texts.addClient,
-                aria.label := s"${texts.addClient}: ${member.name}",
-                disabled <-- canInvite.map(!_),
-                onClick --> (_ => tell(Input.InviteClient(member.id))),
-              )),
-            )
-      ),
-      child.maybe <-- shown.map(_._3).distinct.map(Option.when(_)(
-        form(
-          h2(texts.inviteSomeone),
-          input(
-            placeholder := texts.nameOfNew,
-            aria.label := texts.nameOfNew,
-            autoComplete := "off",
-            maxLength := Protocol.MaxNameLength,
-            controlled(value <-- name, onInput.mapToValue --> name),
-          ),
-          button(
-            tpe := "submit", texts.createLink,
-            disabled <-- name.signal.combineWith(canInvite).map((n, can) => !can || !Validate.isNameOk(n.trim)),
-          ),
-          onSubmit.preventDefault --> { _ =>
-            tell(Input.Invite(name.now().trim))
-            name.set("")
-          },
-        )
-      )),
-      p(cls := "muted", texts.earlyVersion),
-    )
+  private def nothingHere = sectionTag(
+    cls := "nothing",
+    h2(texts.nothingHere),
+    p(texts.nothingHereHow),
+    button(cls := "main", tpe := "button", texts.goToMe, onClick --> (_ => tell(Input.GoTo(None)))),
+  )
 
   private def showNotice(notice: Notice): HtmlElement =
     val text = texts.notice(notice)
@@ -132,14 +108,31 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
       button(cls := "main", tpe := "button", texts.close, onClick --> (_ => tell(Input.CloseNotice))),
     )
 
+  private def showOffer(offer: Offer): HtmlElement =
+    val text = texts.invitedBy(offer.by, Some(offer.path))
+    Dialog(Val(text), () => tell(Input.DeclineOffer),
+      p(text),
+      p(cls := "muted", texts.offerHow),
+      div(
+        cls := "row",
+        button(
+          cls := "main", tpe := "button", texts.join,
+          disabled <-- state.map(!_.isOnline).distinct,
+          onClick --> (_ => tell(Input.AcceptOffer)),
+        ),
+        button(tpe := "button", texts.notNow, onClick --> (_ => tell(Input.DeclineOffer))),
+      ),
+    )
+
   private def showInvitation(invitation: Invitation): HtmlElement =
     val link = s"${dom.window.location.origin}/#invite=${invitation.code.value}"
     val isCopied = Var(false)
     val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
-    val linkBox = input(readOnly := true, value := link, aria.label := texts.linkFor(invitation.name), onFocus --> (_.target.asInstanceOf[dom.HTMLInputElement].select()))
-    Dialog(Val(texts.linkFor(invitation.name)), () => tell(Input.CloseInvitation),
-      h2(texts.linkFor(invitation.name)),
-      p(texts.linkHow(invitation.name)),
+    val (title, how) = if invitation.isForClient then (texts.clientLink, texts.clientLinkHow) else (texts.linkFor(invitation.name), texts.linkHow(invitation.name))
+    val linkBox = input(readOnly := true, value := link, aria.label := title, onFocus --> (_.target.asInstanceOf[dom.HTMLInputElement].select()))
+    Dialog(Val(title), () => tell(Input.CloseInvitation),
+      h2(title),
+      p(how),
       linkBox,
       div(
         cls := "row",

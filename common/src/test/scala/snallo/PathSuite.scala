@@ -17,7 +17,11 @@ class PathSuite extends munit.FunSuite:
     assert((Tree.Snallo / "help").isIn(Tree.Snallo))
     assert(!Tree.Snallo.isIn(Tree.Snallo))
     assert(!Path("snallowtail").isIn(Tree.Snallo))
-    assert(!Tree.isForEveryone(Tree.Snallians / "snallo" / "help"))
+
+  test("channelKinds: the path tells who can see a leaf"):
+    assertEquals(Tree.audience(Tree.Help), Audience.Everyone)
+    assertEquals(Tree.audience(Tree.me(alma)), Audience.OnlyMe)
+    for path <- Seq(Tree.home(alma) / "family", Tree.home(UserId("bo")) / "snallo") do assertEquals(Tree.audience(path), Audience.Members)
 
   test("meChannel: only the leaf called me directly in the branch of a Snallian is me"):
     assert(Tree.isMe(Tree.me(alma)))

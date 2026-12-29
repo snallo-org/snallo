@@ -32,8 +32,10 @@ class ClientRunner(address: String, store: ClientStore, onChange: ClientState =>
   private var socket = Option.empty[dom.WebSocket]
   private var saved = Option.empty[Saved]
 
-  /** @param code from the link that was opened, if any */
-  def start(code: Option[InviteCode]): Unit =
+  /** @param code  from the link that was opened, if any
+    * @param place from the address of the page, if any
+    */
+  def start(code: Option[InviteCode], place: Option[Path]): Unit =
     // Some web browsers have at times never answered.
     val tooLate = Promise[Option[Saved]]()
     js.timers.setTimeout(10_000)(tooLate.tryFailure(Exception("no answer from the storage")))
@@ -42,7 +44,7 @@ class ClientRunner(address: String, store: ClientStore, onChange: ClientState =>
         saved = found
         val unsent = store.loadUnsent()
         state = state.copy(outbox = unsent)
-        receive(Input.Started(found.map(_.access), code, unsent))
+        receive(Input.Started(found.map(_.access), code, place, unsent))
         js.timers.setInterval(1000)(receive(Input.Tick))
       case Failure(e) => // for example a private window in some web browsers
         report("The key could not be read", e)

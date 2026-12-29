@@ -55,22 +55,22 @@ object BrowserStore extends ClientStore:
         key  <- Option(storage.key(i)) if key.startsWith(UnsentStart)
         text <- Option(storage.getItem(key))
         (at, json) = text.span(_ != ' ')
-        case ToServer.Snall(channel, sendId, content) <- Json.decode[ToServer](json)
-      yield (at.toDoubleOption.getOrElse(0.0), Outgoing(channel, sendId, content))
+        case ToServer.Snall(leaf, sendId, content) <- Json.decode[ToServer](json)
+      yield (at.toDoubleOption.getOrElse(0.0), Outgoing(leaf, sendId, content))
     found.sortBy(_._1).map(_._2)
 
   def addUnsent(outgoing: Outgoing): Unit =
-    val snall: ToServer = ToServer.Snall(outgoing.channel, outgoing.sendId, outgoing.content)
+    val snall: ToServer = ToServer.Snall(outgoing.leaf, outgoing.sendId, outgoing.content)
     // With parts of milliseconds, so that snalls that are written quickly also keep their order.
     val at = dom.window.performance.asInstanceOf[js.Dynamic].timeOrigin.asInstanceOf[Double] + dom.window.performance.now()
     store(UnsentStart + outgoing.sendId.value, s"$at ${Json.encode(snall)}")
 
   def removeUnsent(sendId: SendId): Unit = dom.window.localStorage.removeItem(UnsentStart + sendId.value)
 
-  private def draftKey(channel: ChannelId) = s"snallo.draft.${channel.value}"
-  def loadDraft(channel: ChannelId): String = Option(dom.window.localStorage.getItem(draftKey(channel))).getOrElse("")
-  def saveDraft(channel: ChannelId, text: String): Unit =
-    if text.isEmpty then dom.window.localStorage.removeItem(draftKey(channel)) else store(draftKey(channel), text)
+  private def draftKey(leaf: LeafId) = s"snallo.draft.${leaf.value}"
+  def loadDraft(leaf: LeafId): String = Option(dom.window.localStorage.getItem(draftKey(leaf))).getOrElse("")
+  def saveDraft(leaf: LeafId, text: String): Unit =
+    if text.isEmpty then dom.window.localStorage.removeItem(draftKey(leaf)) else store(draftKey(leaf), text)
 
   private val LanguageKey = "snallo.language"
   /** Also used before we know if this web browser lets us store anything at all. */

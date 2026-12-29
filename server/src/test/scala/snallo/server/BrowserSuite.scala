@@ -9,11 +9,37 @@ abstract class BrowserSuite extends munit.FunSuite:
   override val munitTimeout = Duration(90, TimeUnit.SECONDS)
 
   protected class Setup(val server: TestServer, val browser: TestBrowser):
-    def join(client: browser.Client, link: String, connected: String = "Connected"): browser.Tab =
+    /** Someone who is new to snallo. */
+    def join(client: browser.Client, link: String, name: String = "Alma", connected: String = "Connected"): browser.Tab =
       val tab = client.open(link)
-      tab.click(".front button.main")
+      tab.write(".join input[name=name]", name)
+      tab.click(".front button.main") // when it has been checked that the userid is free
       tab.waitForText(connected)
       tab
+
+    /** One more client. */
+    def joinAgain(client: browser.Client, link: String): browser.Tab =
+      val tab = client.open(link)
+      tab.click(".front button.main")
+      tab.waitForText("Connected")
+      tab
+
+    /** The path at the top. */
+    def waitForPlace(tab: browser.Tab, path: String): Unit =
+      tab.waitFor(s"['.branch', '.name'].map(c => document.querySelector('.place ' + c)?.textContent).join('') == '$path'")
+      tab.waitFor(s"location.pathname == '$path'")
+
+    def create(tab: browser.Tab, name: String): Unit =
+      tab.click(".place")
+      tab.write(".create input", name)
+      tab.click(".create button")
+      tab.waitFor("!document.querySelector('.box')")
+
+    def goTo(tab: browser.Tab, path: String): Unit =
+      tab.click(".place")
+      tab.waitFor("!!document.querySelector('.places button')")
+      tab.eval(s"[...document.querySelectorAll('.places button')].find(b => b.textContent == '$path').click()")
+      waitForPlace(tab, path)
 
     /** What the box with a new link says. */
     def takeLink(tab: browser.Tab): String =

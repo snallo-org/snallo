@@ -5,8 +5,13 @@ import snallo.*
 class ClientCoreSuite extends munit.FunSuite:
   import ClientCore.*
 
-  private val (alma, bo) = (Snallian(SnallianId("m1"), "Alma", None), Snallian(SnallianId("m2"), "Bo", Some(SnallianId("m1"))))
-  private val family = Channel(ChannelId("c1"), "family")
+  private val (alma, bo) = (Snallian(SnallianId("m1"), UserId("alma"), "Alma"), Snallian(SnallianId("m2"), UserId("bo"), "Bo"))
+  private def leaf(id: String, path: String, members: Snallian*) =
+    Leaf(LeafId(id), Path.read(path).get, LeafType.Channel, members.headOption.map(_.id), members.map(_.id))
+  private val family = leaf("c1", "/snallian/alma/family", alma, bo)
+  private val almasMe = leaf("c2", "/snallian/alma/me", alma)
+  private val help = leaf("c3", "/snallo/help")
+  private val profile = Profile(alma.userId, alma.name)
   private val (code, otherCode) = (InviteCode("code"), InviteCode("other"))
   private val client = ClientId("d1")
   private val challenge = Challenge("random")
@@ -51,15 +56,130 @@ class ClientCoreSuite extends munit.FunSuite:
     f.hear(entries((lastNr - PageSize + 1).max(1) to lastNr, lastNr))
     f
 
-  test("inviteLink: the link is not used until the person says yes, and the key is saved before it is used"):
+  /** From a link that has been opened until the server has told what it is for. */
+  private def invited(invite: InviteInfo): Fixture =
     val f = Fixture()
-    assertEquals(f.receive(Input.Started(None, Some(code))), Vector.empty)
-    assertEquals(f.state.access, Access.Invited(code))
-    assertEquals(f.receive(Input.Join), Vector(Effect.CreateKey(code)))
-    assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Connect))
-    assertEquals(f.signIn(), Vector(Effect.SaveClient(client), Effect.ForgetLink, Effect.Send(ToServer.ReadLatest(family.id, PageSize))))
+    assertEquals(f.receive(Input.Started(None, Some(code))), Vector(Effect.Connect))
+    assertEquals(f.state.access, Access.Invited(code, None))
+    f.receive(Input.Opened)
+    assertEquals(f.hear(ToClient.Welcome(Protocol.Version, challenge)), Vector(Effect.Send(ToServer.LookAtInvite(code))))
+    f.hear(ToClient.InviteFound(code, invite))
+    assertEquals(f.state.access, Access.Invited(code, Some(invite)))
+    f
+
+  test("inviteLink: the link is not used until the person says yes, and the key is saved before it is used"):
+    val f = invited(InviteInfo.ForPerson("Alma", Some("Bo"), Some(family.path)))
+    assertEquals(f.after(120_000), Vector.empty) // it may take some time to choose a name
+    assertEquals(f.receive(Input.Join(Some(profile))), Vector(Effect.CreateKey(code)))
+    assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Sign(challenge)))
+    val (key, signature) = (PublicKey("key"), Signature("signature"))
+    assertEquals(f.receive(Input.Signed(challenge, key, signature)), Vector(Effect.Send(ToServer.AcceptInvite(code, key, signature, Some(profile)))))
+    assertEquals(f.hear(signedIn), Vector(Effect.SaveClient(client), Effect.ForgetLink, Effect.Send(ToServer.ReadLatest(family.id, PageSize))))
     assertEquals(f.state.access, Access.Joined(client))
-    assert(f.state.isOnline && f.state.isAdmin)
+    assertEquals(f.state.leaf, Some(family)) // the leaf of the invitation, and not one's own
+    assert(f.state.isOnline)
+
+  test("inviteLink: if the connection is lost while the person chooses a name, it comes back by itself"):
+    val f = invited(InviteInfo.ForPerson("Alma", None, None))
+    f.receive(Input.CheckUserId(alma.userId))
+    f.receive(Input.Closed)
+    assertEquals(f.receive(Input.CheckUserId(bo.userId)), Vector.empty)
+    assertEquals(f.after(1000), Vector(Effect.Connect))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    val question = Vector(Effect.Send(ToServer.CheckUserId(code, bo.userId)))
+    assertEquals(f.hear(ToClient.InviteFound(code, InviteInfo.ForPerson("Alma", None, None))), question)
+    f.receive(Input.Closed)
+    f.receive(Input.Join(Some(profile)))
+    assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Connect))
+
+  test("chooseUserId: the client asks if a userid is free, and the person chooses again if someone else was quicker"):
+    val f = invited(InviteInfo.ForPerson("Alma", None, None))
+    assertEquals(f.receive(Input.CheckUserId(alma.userId)), Vector(Effect.Send(ToServer.CheckUserId(code, alma.userId))))
+    f.hear(ToClient.UserIdChecked(alma.userId, UserId("alma2")))
+    assertEquals(f.state.checkedUserId.map(_.isFree), Some(false))
+    f.receive(Input.Join(Some(profile)))
+    f.receive(Input.KeySaved(code))
+    f.receive(Input.Signed(challenge, PublicKey("key"), Signature("signature")))
+    assertEquals(f.hear(ToClient.Failed(Reason.BadUserId, None)), Vector(Effect.Disconnect, Effect.Connect))
+    assertEquals(f.state.access, Access.Invited(code, None))
+    assertEquals(f.state.profile, Some(profile)) // still in the form
+
+  test("linkWorksOnce: a link that cannot be used is refused before the person has chosen a name"):
+    val f = Fixture()
+    f.receive(Input.Started(None, Some(code)))
+    f.receive(Input.Opened)
+    f.hear(ToClient.Welcome(Protocol.Version, challenge))
+    f.hear(ToClient.Failed(Reason.BadInvite, None))
+    assertEquals(f.state.access, Access.Refused(Reason.BadInvite))
+
+  test("choosePlace: a branch leads to a leaf in it, and without a place one's own channel is shown"):
+    val f = online()
+    f.state = f.state.copy(leaves = Vector(help, family, almasMe))
+    def shown(path: String) = { f.receive(Input.GoTo(Path.read(path))); f.state.leaf.map(_.path.text) }
+    assertEquals(f.state.leaf, Some(almasMe))
+    for (path, expected) <- Seq(
+      "/snallian/alma/family" -> "/snallian/alma/family", "/snallian/alma" -> "/snallian/alma/me", "/snallian" -> "/snallian/alma/me",
+      "/snallo" -> "/snallo/help", "/" -> "/snallian/alma/me",
+    ) do assertEquals(shown(path), Some(expected), path)
+    for path <- Seq("/snallian/bo", "/snallian/alma/other", "/open", "/snallian/alma/me/me") do assertEquals(shown(path), None, path)
+
+  test("channelOwner: the user comes to a new channel when it has been created, also if the answer was lost"):
+    val path = family.path
+    for isLost <- Seq(false, true) do
+      val f = online()
+      f.state = f.state.copy(leaves = Vector(almasMe))
+      assertEquals(f.receive(Input.CreateChannel("family")), Vector(Effect.Send(ToServer.CreateLeaf(path, LeafType.Channel))))
+      assertEquals(f.state.leaf, Some(almasMe))
+      if isLost then { f.receive(Input.Closed); f.after(1000); f.signIn() }
+      else assertEquals(f.sent(f.hear(ToClient.LeafChanged(family))), Vector(ToServer.ReadLatest(family.id, PageSize)))
+      assertEquals((f.state.leaf, f.state.notice), (Some(family), None))
+      f.receive(Input.GoTo(None))
+      assertEquals(f.receive(Input.CreateChannel("family")), Vector.empty) // it is there already
+      assertEquals(f.state.place, Some(path))
+
+  test("channelOwner: the user is told if a channel could not be created, or if it is not known"):
+    val (refused, lost) = (online(), online())
+    for f <- Seq(refused, lost) do f.receive(Input.CreateChannel("other"))
+    refused.hear(ToClient.Failed(Reason.PathTaken, None))
+    assertEquals((refused.state.notice, refused.state.awaited), (Some(Notice.NotDone(Reason.PathTaken)), None))
+    lost.receive(Input.Closed); lost.after(1000); lost.signIn()
+    assertEquals((lost.state.notice, lost.state.awaited), (Some(Notice.NoAnswer), None))
+
+  test("inviteToChannel: someone who already is a Snallian is asked before joining a channel"):
+    def opened(): Fixture =
+      val f = Fixture()
+      f.receive(Input.Started(Some(saved), Some(otherCode)))
+      assert(f.sent(f.signIn()).contains(ToServer.LookAtInvite(otherCode)))
+      f
+    val path = Path.read("/snallian/bo/party").get
+    val f = opened()
+    assertEquals(f.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson("Alma", Some("Bo"), Some(path)))), Vector(Effect.ForgetLink))
+    assertEquals(f.state.offer, Some(Offer(otherCode, Some("Bo"), path)))
+    assertEquals(f.receive(Input.AcceptOffer), Vector(Effect.Send(ToServer.JoinLeaf(otherCode))))
+    val party = leaf("c9", path.text, bo, alma)
+    f.hear(ToClient.LeafChanged(party))
+    assertEquals((f.state.leaf, f.state.offer), (Some(party), None))
+
+    val declined = opened()
+    declined.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson("Alma", Some("Bo"), Some(path))))
+    assertEquals(declined.receive(Input.DeclineOffer), Vector.empty)
+    assertEquals(declined.state.offer, None)
+
+    val member = opened()
+    member.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson("Alma", None, Some(family.path))))
+    assertEquals((member.state.leaf, member.state.offer), (Some(family), None))
+
+    val tooLate = opened()
+    assertEquals(tooLate.hear(ToClient.Failed(Reason.BadInvite, None)), Vector(Effect.ForgetLink))
+    assertEquals(tooLate.state.notice, Some(Notice.NotDone(Reason.BadInvite)))
+
+  test("inviteToChannel: a new member is shown without reading the channel again"):
+    val f = online()
+    val cia = Snallian(SnallianId("m3"), UserId("cia"), "Cia")
+    f.hear(ToClient.Introduced(Seq(cia, bo.copy(name = "Bosse"))))
+    assertEquals(f.hear(ToClient.LeafChanged(family.copy(members = family.members :+ cia.id))), Vector.empty)
+    assertEquals(f.state.leaves.flatMap(_.members).flatMap(f.state.snallian).map(_.name), Vector("Alma", "Bosse", "Cia"))
 
   test("inviteLink: if the answer never comes, the same code and key are used again, also after a restart"):
     val f = Fixture()
@@ -67,7 +187,7 @@ class ClientCoreSuite extends munit.FunSuite:
     f.receive(Input.Opened)
     f.hear(ToClient.Welcome(Protocol.Version, challenge))
     val (key, signature) = (PublicKey("key"), Signature("signature"))
-    val join = Vector(Effect.Send(ToServer.AcceptInvite(code, key, signature)))
+    val join = Vector(Effect.Send(ToServer.AcceptInvite(code, key, signature, None)))
     assertEquals(f.receive(Input.Signed(challenge, key, signature)), join)
     f.receive(Input.Closed)
     assertEquals(f.after(1000), Vector(Effect.Connect))
@@ -91,7 +211,9 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = Fixture()
     f.receive(Input.Started(Some(saved), Some(otherCode)))
     f.signIn()
+    assertEquals(f.hear(ToClient.InviteFound(otherCode, InviteInfo.ForClient("Bo"))), Vector(Effect.ForgetLink))
     assertEquals(f.state.notice, Some(Notice.LinkNotUsed))
+    assertEquals(f.state.access, Access.Joined(client))
     val again = Fixture()
     again.receive(Input.Started(Some(saved), Some(code))) // its own old link
     again.signIn()
@@ -210,17 +332,17 @@ class ClientCoreSuite extends munit.FunSuite:
   test("sendAgainSafely: what was not sent before the page was closed is sent the next time, but not as another Snallian"):
     val unsent = Vector(Outgoing(family.id, SendId("1"), Content.Plain("hi")))
     val f = Fixture()
-    f.receive(Input.Started(Some(saved), None, unsent))
+    f.receive(Input.Started(Some(saved), None, None, unsent))
     assertEquals(f.sent(f.signIn()).collect { case ToServer.Snall(_, id, _) => id.value }, Vector("1"))
     val other = Fixture()
-    other.receive(Input.Started(None, Some(code), unsent))
+    other.receive(Input.Started(None, Some(code), None, unsent))
     other.receive(Input.KeySaved(code))
     assertEquals(other.state.outbox, Vector.empty)
 
   test("inviteLink: a Snallian is told if the connection is lost before the invitation has come"):
     val f = online()
-    f.receive(Input.Invite("Cai"))
-    assertEquals(f.receive(Input.Invite("Cai")), Vector.empty) // one at a time
+    f.receive(Input.Invite(family.id, "Cai"))
+    assertEquals(f.receive(Input.Invite(family.id, "Cai")), Vector.empty) // one at a time
     f.receive(Input.Closed)
     assertEquals(f.state.notice, Some(Notice.NoAnswer))
     assert(!f.state.isInviting)
@@ -265,9 +387,9 @@ class ClientCoreSuite extends munit.FunSuite:
 
   test("inviteLink: an invitation is shown until it is closed, and a refusal is told"):
     val f = online()
-    assertEquals(f.sent(f.receive(Input.Invite("Cai"))), Vector(ToServer.Invite("Cai")))
+    assertEquals(f.sent(f.receive(Input.Invite(family.id, "Cai"))), Vector(ToServer.Invite(family.id, "Cai")))
     f.hear(ToClient.Invited("Cai", otherCode))
-    assertEquals(f.state.invitation, Some(Invitation("Cai", otherCode)))
+    assertEquals(f.state.invitation, Some(Invitation("Cai", otherCode, isForClient = false)))
     f.receive(Input.CloseInvitation)
     assertEquals(f.state.invitation, None)
     f.hear(ToClient.Failed(Reason.NotAllowed, None))
@@ -286,7 +408,7 @@ class ClientCoreSuite extends munit.FunSuite:
       val random = java.util.Random(seed)
       val nbrOfClients = 3
       val clients = Vector.fill(nbrOfClients)(Fixture())
-      val snallians = Vector.tabulate(nbrOfClients)(i => Snallian(SnallianId(s"m$i"), s"Snallian $i", None))
+      val snallians = Vector.tabulate(nbrOfClients)(i => Snallian(SnallianId(s"m$i"), UserId(s"user$i"), s"Snallian $i"))
       var log = EventLog()
       // Messages on their way in each direction. Losing a connection empties both.
       val toServer = Array.fill(nbrOfClients)(Vector.empty[ToServer])
