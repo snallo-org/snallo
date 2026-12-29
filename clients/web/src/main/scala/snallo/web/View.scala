@@ -1,7 +1,7 @@
 package snallo.web
 
 import snallo.*
-import snallo.client.{Access, ClientState, Input, Invitation, Notice, Offer}
+import snallo.client.{Access, ClientState, Input, Invitation, Invitee, Notice, Offer}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -26,7 +26,7 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
 
   private def frontPage(access: Access): HtmlElement = access match
     case Access.Invited(_, None) => front(texts.opening, status)
-    case Access.Invited(_, Some(InviteInfo.ForPerson(_, by, path))) =>
+    case Access.Invited(_, Some(InviteInfo.ForPerson(by, path))) =>
       front(
         texts.welcome,
         p(texts.invitedBy(by, path)),
@@ -84,7 +84,7 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
       mainTag(
         cls := "middle",
         cls("with-members") <-- isShowingMembers,
-        MembersPanel(state, texts, tell).element,
+        MembersPanel(state, language, tell).element,
         // Only a new one when another leaf is shown, and not when someone joins.
         child <-- state.map(_.leaf.map(l => (l.id, l.audience))).distinct.map:
           case Some((leaf, audience)) => ChannelView(leaf, audience, state, language, tell).element
@@ -128,7 +128,10 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
     val link = s"${dom.window.location.origin}/#invite=${invitation.code.value}"
     val isCopied = Var(false)
     val navigator = dom.window.navigator.asInstanceOf[js.Dynamic]
-    val (title, how) = if invitation.isForClient then (texts.clientLink, texts.clientLinkHow) else (texts.linkFor(invitation.name), texts.linkHow(invitation.name))
+    val (title, how) = invitation.invitee match
+      case Invitee.Person(name) => (texts.linkFor(name), texts.linkHow(name))
+      case Invitee.Group(max)   => (texts.groupLink, texts.groupLinkHow(max))
+      case Invitee.OwnClient    => (texts.clientLink, texts.clientLinkHow)
     val linkBox = input(readOnly := true, value := link, aria.label := title, onFocus --> (_.target.asInstanceOf[dom.HTMLInputElement].select()))
     Dialog(Val(title), () => tell(Input.CloseInvitation),
       h2(title),

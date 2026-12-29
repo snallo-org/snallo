@@ -27,7 +27,7 @@ class JsonSuite extends munit.FunSuite:
     assertEquals(Json.decode[ToClient]("""{"type":"Entries","leaf":"c1","entries":[null],"lastNr":1}"""), None)
 
   test("what is missing is written as null, and can be read"):
-    val invite: ToClient = ToClient.InviteFound(InviteCode("k"), InviteInfo.ForPerson("Alma", by = None, path = None))
+    val invite: ToClient = ToClient.InviteFound(InviteCode("k"), InviteInfo.ForPerson(by = None, path = None))
     assertEquals(Json.decode[ToClient](Json.encode(invite)), Some(invite))
 
   test("channelTree: a path is a text, and a bad one is not accepted"):

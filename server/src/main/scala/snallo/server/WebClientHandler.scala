@@ -41,7 +41,7 @@ class WebClientHandler(origin: String) extends Handler.Abstract.NonBlocking:
 
   /** The page is the same for all places in the tree. It is not known here who asks, so nothing tells if there is a leaf. */
   private def pageAt(address: String): Option[Page] =
-    val isInTree = Path.read(address).exists(path => Tree.Branches.exists(branch => path == branch || path.isIn(branch)))
+    val isInTree = Path.read(address).exists(_.names.head != Tree.WebSocketName)
     pages.get(if isInTree then "/" else address)
 
   override def handle(request: Request, response: Response, callback: Callback): Boolean =

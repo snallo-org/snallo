@@ -15,7 +15,7 @@ class ClientCoreSuite extends munit.FunSuite:
   private val (code, otherCode) = (InviteCode("code"), InviteCode("other"))
   private val client = ClientId("d1")
   private val challenge = Challenge("random")
-  private val signedIn = ToClient.SignedIn(alma.id, client, Seq(alma, bo), Seq(family), Seq.empty)
+  private val signedIn = ToClient.SignedIn(alma.id, client, Seq(alma, bo), Seq(Tree.home(alma.userId)), Seq(family), Seq.empty)
   private val saved = SavedAccess(code, Some(client))
 
   private def snalled(nr: Long, by: Snallian = bo, sendId: String = "x") =
@@ -68,7 +68,7 @@ class ClientCoreSuite extends munit.FunSuite:
     f
 
   test("inviteLink: the link is not used until the person says yes, and the key is saved before it is used"):
-    val f = invited(InviteInfo.ForPerson("Alma", Some("Bo"), Some(family.path)))
+    val f = invited(InviteInfo.ForPerson(Some("Bo"), Some(family.path)))
     assertEquals(f.after(120_000), Vector.empty) // it may take some time to choose a name
     assertEquals(f.receive(Input.Join(Some(profile))), Vector(Effect.CreateKey(code)))
     assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Sign(challenge)))
@@ -80,7 +80,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assert(f.state.isOnline)
 
   test("inviteLink: if the connection is lost while the person chooses a name, it comes back by itself"):
-    val f = invited(InviteInfo.ForPerson("Alma", None, None))
+    val f = invited(InviteInfo.ForPerson(None, None))
     f.receive(Input.CheckUserId(alma.userId))
     f.receive(Input.Closed)
     assertEquals(f.receive(Input.CheckUserId(bo.userId)), Vector.empty)
@@ -88,13 +88,13 @@ class ClientCoreSuite extends munit.FunSuite:
     f.receive(Input.Opened)
     f.hear(ToClient.Welcome(Protocol.Version, challenge))
     val question = Vector(Effect.Send(ToServer.CheckUserId(code, bo.userId)))
-    assertEquals(f.hear(ToClient.InviteFound(code, InviteInfo.ForPerson("Alma", None, None))), question)
+    assertEquals(f.hear(ToClient.InviteFound(code, InviteInfo.ForPerson(None, None))), question)
     f.receive(Input.Closed)
     f.receive(Input.Join(Some(profile)))
     assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Connect))
 
   test("chooseUserId: the client asks if a userid is free, and the person chooses again if someone else was quicker"):
-    val f = invited(InviteInfo.ForPerson("Alma", None, None))
+    val f = invited(InviteInfo.ForPerson(None, None))
     assertEquals(f.receive(Input.CheckUserId(alma.userId)), Vector(Effect.Send(ToServer.CheckUserId(code, alma.userId))))
     f.hear(ToClient.UserIdChecked(alma.userId, UserId("alma2")))
     assertEquals(f.state.checkedUserId.map(_.isFree), Some(false))
@@ -129,18 +129,18 @@ class ClientCoreSuite extends munit.FunSuite:
     for isLost <- Seq(false, true) do
       val f = online()
       f.state = f.state.copy(leaves = Vector(almasMe))
-      assertEquals(f.receive(Input.CreateChannel("family")), Vector(Effect.Send(ToServer.CreateLeaf(path, LeafType.Channel))))
+      assertEquals(f.receive(Input.CreateChannel(path)), Vector(Effect.Send(ToServer.CreateLeaf(path, LeafType.Channel))))
       assertEquals(f.state.leaf, Some(almasMe))
       if isLost then { f.receive(Input.Closed); f.after(1000); f.signIn() }
       else assertEquals(f.sent(f.hear(ToClient.LeafChanged(family))), Vector(ToServer.ReadLatest(family.id, PageSize)))
       assertEquals((f.state.leaf, f.state.notice), (Some(family), None))
       f.receive(Input.GoTo(None))
-      assertEquals(f.receive(Input.CreateChannel("family")), Vector.empty) // it is there already
+      assertEquals(f.receive(Input.CreateChannel(path)), Vector.empty) // it is there already
       assertEquals(f.state.place, Some(path))
 
   test("channelOwner: the user is told if a channel could not be created, or if it is not known"):
     val (refused, lost) = (online(), online())
-    for f <- Seq(refused, lost) do f.receive(Input.CreateChannel("other"))
+    for f <- Seq(refused, lost) do f.receive(Input.CreateChannel(Tree.home(alma.userId) / "other"))
     refused.hear(ToClient.Failed(Reason.PathTaken, None))
     assertEquals((refused.state.notice, refused.state.awaited), (Some(Notice.NotDone(Reason.PathTaken)), None))
     lost.receive(Input.Closed); lost.after(1000); lost.signIn()
@@ -154,7 +154,7 @@ class ClientCoreSuite extends munit.FunSuite:
       f
     val path = Path.read("/snallian/bo/party").get
     val f = opened()
-    assertEquals(f.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson("Alma", Some("Bo"), Some(path)))), Vector(Effect.ForgetLink))
+    assertEquals(f.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson(Some("Bo"), Some(path)))), Vector(Effect.ForgetLink))
     assertEquals(f.state.offer, Some(Offer(otherCode, Some("Bo"), path)))
     assertEquals(f.receive(Input.AcceptOffer), Vector(Effect.Send(ToServer.JoinLeaf(otherCode))))
     val party = leaf("c9", path.text, bo, alma)
@@ -162,12 +162,12 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals((f.state.leaf, f.state.offer), (Some(party), None))
 
     val declined = opened()
-    declined.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson("Alma", Some("Bo"), Some(path))))
+    declined.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson(Some("Bo"), Some(path))))
     assertEquals(declined.receive(Input.DeclineOffer), Vector.empty)
     assertEquals(declined.state.offer, None)
 
     val member = opened()
-    member.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson("Alma", None, Some(family.path))))
+    member.hear(ToClient.InviteFound(otherCode, InviteInfo.ForPerson(None, Some(family.path))))
     assertEquals((member.state.leaf, member.state.offer), (Some(family), None))
 
     val tooLate = opened()
@@ -371,7 +371,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.receive(Input.Invite(family.id, "Cai")), Vector.empty) // one at a time
     f.receive(Input.Closed)
     assertEquals(f.state.notice, Some(Notice.NoAnswer))
-    assert(!f.state.isInviting)
+    assertEquals(f.state.inviting, None)
 
   test("clientKey: if the key on the client does not work, a new link can be used"):
     for (link, expected) <- Seq(Some(otherCode) -> Access.Invited(otherCode), None -> Access.Refused(Reason.BadSignature)) do
@@ -415,11 +415,23 @@ class ClientCoreSuite extends munit.FunSuite:
     val f = online()
     assertEquals(f.sent(f.receive(Input.Invite(family.id, "Cai"))), Vector(ToServer.Invite(family.id, "Cai")))
     f.hear(ToClient.Invited("Cai", otherCode))
-    assertEquals(f.state.invitation, Some(Invitation("Cai", otherCode, isForClient = false)))
+    assertEquals(f.state.invitation, Some(Invitation(Invitee.Person("Cai"), otherCode)))
     f.receive(Input.CloseInvitation)
     assertEquals(f.state.invitation, None)
     f.hear(ToClient.Failed(Reason.NotAllowed, None))
     assertEquals(f.state.notice, Some(Notice.NotDone(Reason.NotAllowed)))
+
+  test("inviteGroup: the owner gets a link, sees how many have joined, and can close it"):
+    val f = online()
+    assertEquals(f.receive(Input.InviteGroup(family.id, 40)), Vector(Effect.Send(ToServer.InviteGroup(family.id, 40))))
+    f.hear(ToClient.Invited(family.path.text, otherCode))
+    assertEquals(f.state.invitation, Some(Invitation(Invitee.Group(40), otherCode)))
+    val invite = GroupInvite(maxNbrOfPeople = 40, nbrOfJoined = 3, until = Millis(0))
+    f.hear(ToClient.GroupInviteChanged(family.id, Some(invite)))
+    assertEquals(f.state.groupInvites, Map(family.id -> invite))
+    assertEquals(f.receive(Input.CloseGroupInvite(family.id)), Vector(Effect.Send(ToServer.CloseGroupInvite(family.id))))
+    f.hear(ToClient.GroupInviteChanged(family.id, None))
+    assertEquals(f.state.groupInvites, Map.empty)
 
   test("protocolVersion: a client that is too old does not go on trying"):
     val f = Fixture()
@@ -460,7 +472,7 @@ class ClientCoreSuite extends munit.FunSuite:
           case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge))
           case _: ToServer.SignIn =>
             isSignedIn(i) = true
-            answer(ToClient.SignedIn(snallians(i).id, client, snallians, Seq(family), Seq.empty))
+            answer(ToClient.SignedIn(snallians(i).id, client, snallians, Seq.empty, Seq(family), Seq.empty))
           case ToServer.Snall(_, sendId, content) => log.findSnall(snallians(i).id, sendId) match
             case Some(entry) => read(Vector(entry))
             case None =>

@@ -35,6 +35,19 @@ class Admin(store: StateStore, env: Env):
       snallian <- find(UserId(userId), state.registry.snallians.values.toSeq)
     yield invite(state, InviteFor.NewClient(snallian.id))
 
+  /** The Snallian gets a top branch, such as /friends, to create channels in. */
+  def giveBranch(name: String, userId: String): Either[String, Path] =
+    val branch = Path(name)
+    for
+      _     <- Either.cond(Tree.mayBeTopBranch(name), (), s"This name cannot be used: $name. Use a-z, 0-9 and _, and not a word that means something on snallo.")
+      state <- store.load()
+      _     <- Either.cond(!state.registry.topBranches.contains(branch), (), s"${branch.text} is already taken.")
+      owner <- find(UserId(userId), state.registry.snallians.values.toSeq)
+    yield
+      val (_, effects) = core.giveTopBranch(state, branch, owner.id)
+      save(effects)
+      branch
+
   private def find(userId: UserId, snallians: Seq[Snallian]): Either[String, Snallian] =
     snallians.find(_.userId == userId)
       .toRight(s"No Snallian has the userid ${userId.value}. There are: ${snallians.map(_.userId.value).sorted.mkString(", ")}")

@@ -20,7 +20,7 @@ class WebClientHandlerSuite extends munit.FunSuite:
 
   server.test("webClient: the server hands out the page and what it needs, with a policy against foreign scripts"): server =>
     server.start()
-    for (path, kind) <- Seq("/" -> "text/html", "/snallian/alma/me" -> "text/html", "/snallo" -> "text/html", "/main.js" -> "text/javascript", "/style.css" -> "text/css", "/icon.svg" -> "image/svg", "/touch-icon.png" -> "image/png") do
+    for (path, kind) <- Seq("/" -> "text/html", "/snallian/alma/me" -> "text/html", "/snallo" -> "text/html", "/friends/all" -> "text/html", "/main.js" -> "text/javascript", "/style.css" -> "text/css", "/icon.svg" -> "image/svg", "/touch-icon.png" -> "image/png") do
       val response = ask(server, path)
       assertEquals(response.statusCode, 200, path)
       assert(header(response, "Content-Type").startsWith(kind), path)
@@ -40,7 +40,7 @@ class WebClientHandlerSuite extends munit.FunSuite:
 
   server.test("webClient: nothing else can be fetched, and an ordinary request for the WebSocket does no harm"): server =>
     server.start()
-    for path <- Seq("/registry.jsonl", "/../snallo.conf", "/%2e%2e/snallo.conf", "/web/index.html", "/main.js/", "//", "/snallian/", "/snallian/Alma", "/other/alma", "/snallian/../main.js/x", "/ws") do
+    for path <- Seq("/registry.jsonl", "/../snallo.conf", "/%2e%2e/snallo.conf", "/web/index.html", "/main.js/", "//", "/snallian/", "/snallian/Alma", "/snallian/../main.js/x", "/ws") do
       val status = ask(server, path).statusCode
       assert(Set(400, 404).contains(status), s"$path: $status")
     assertEquals(ask(server, "/", method = "POST").statusCode, 404)

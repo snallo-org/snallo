@@ -72,6 +72,10 @@ class CoreSuite extends munit.FunSuite:
       case Vector(ToClient.Invited(_, code)) => code
       case other => fail(s"unexpected: $other")
 
+    def giveTopBranch(branch: Path, owner: SnallianId): Unit =
+      val (s, effects) = core.giveTopBranch(state, branch, owner)
+      state = s; keep(effects)
+
     /** The registry that a restarted server would have. */
     def restored: Registry = saved.collect { case SaveChange(c) => c }.foldLeft(Registry())(_.updated(_))
 
@@ -99,7 +103,7 @@ class CoreSuite extends munit.FunSuite:
     val (c, bo) = (f.connect(), TestClient())
     assertEquals(
       { f.challenge(c); f.answers(c, ToServer.LookAtInvite(code)) },
-      Vector(ToClient.InviteFound(code, InviteInfo.ForPerson("Lillebror", Some("Alma"), Path.read("/snallian/alma/family")))),
+      Vector(ToClient.InviteFound(code, InviteInfo.ForPerson(Some("Alma"), Path.read("/snallian/alma/family")))),
     )
     val effects = f.send(c, ToServer.AcceptInvite(code, bo.key, bo.sign(f.challenge(c)), Some(profile("Bo"))))
     assert(effects.head.isInstanceOf[SaveChange], "saved before anyone is told")
@@ -225,6 +229,56 @@ class CoreSuite extends munit.FunSuite:
     assertEquals(f.state.bookmark(boIn.snallian, family), EntryNr(1))
     val (_, cia) = f.accept(f.inviteTo(family, alma, "Cia"), TestClient(), "Cia")
     assertEquals(cia.bookmarks.toSet, cia.leaves.map(l => Bookmark(l.id, EntryNr(if Tree.isMe(l.path) then 0 else 1))).toSet)
+
+  test("inviteGroup: many can join with the same link until it is full, and only the owner sees how many"):
+    val f = Fixture()
+    val ((alma, _), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val family = f.create(alma, "/snallian/alma/family")
+    def changes(effects: Vector[Effect]) = effects.collect { case Send(to, ToClient.GroupInviteChanged(`family`, g)) => to -> g.map(_.nbrOfJoined) }
+    val (code, created) = f.send(alma, ToServer.InviteGroup(family, 2)) match
+      case effects => (effects.collectFirst { case Send(`alma`, ToClient.Invited(_, code)) => code }.get, changes(effects))
+    assertEquals(created, Vector(alma -> Some(0)))
+    assertEquals(changes(f.send(bo, ToServer.JoinLeaf(code))), Vector(alma -> Some(1)))
+    // A member who opens the link again does not take the place of someone else.
+    assertEquals(f.answers(bo, ToServer.JoinLeaf(code)).collect { case ToClient.LeafChanged(l) => l.members.size }, Vector(2))
+    val cia = TestClient()
+    val (_, ciaIn) = f.accept(code, cia, "Cia")
+    assert(ciaIn.leaves.exists(_.id == family))
+    assertEquals(f.state.registry.inviters(ciaIn.snallian), f.state.registry.leaves(family).owner.get)
+    assertEquals(f.accept(code, cia, "Cia")._2.snallian, ciaIn.snallian) // sent again, since the answer never came
+    val eve = f.connect()
+    f.challenge(eve)
+    isFailed(f.answers(eve, ToServer.LookAtInvite(code)), BadInvite)
+    assertEquals(f.state.registry.leaves(family).members.size, 3)
+    assertEquals(f.restored, f.state.registry)
+
+  test("inviteGroup: a link that is closed, replaced or too old cannot be used"):
+    val f = Fixture()
+    val ((alma, _), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val family = f.create(alma, "/snallian/alma/family")
+    def newLink() = f.answers(alma, ToServer.InviteGroup(family, 40)).collectFirst { case ToClient.Invited(_, code) => code }.get
+    val (first, second) = (newLink(), newLink())
+    isFailed(f.answers(bo, ToServer.LookAtInvite(first)), BadInvite)
+    assertEquals(f.answers(bo, ToServer.LookAtInvite(second)).size, 1)
+    assertEquals(f.answers(alma, ToServer.CloseGroupInvite(family)), Vector(ToClient.GroupInviteChanged(family, None)))
+    isFailed(f.answers(bo, ToServer.JoinLeaf(second)), BadInvite)
+    val me = f.state.registry.leaves.values.find(l => l.path.text == "/snallian/alma/me").get.id
+    for leaf <- Seq(me, f.help) do isFailed(f.answers(alma, ToServer.InviteGroup(leaf, 40)), NotAllowed)
+    for max <- Seq(0, -1, Protocol.MaxNbrInGroup + 1) do isFailed(f.answers(alma, ToServer.InviteGroup(family, max)), BadMessage)
+    for m <- Seq(ToServer.InviteGroup(family, 40), ToServer.CloseGroupInvite(family)) do isFailed(f.answers(bo, m), UnknownLeaf)
+    assertEquals(f.restored, f.state.registry)
+
+  test("topBranch: the one who has been given a branch can create channels there, and nobody else"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val path = Path("friends") / "all"
+    for c <- Seq(alma, bo) do isFailed(f.answers(c, ToServer.CreateLeaf(path, LeafType.Channel)), NotAllowed)
+    f.giveTopBranch(Path("friends"), almaIn.snallian)
+    isFailed(f.answers(bo, ToServer.CreateLeaf(path, LeafType.Channel)), NotAllowed)
+    val all = f.create(alma, path.text)
+    isFailed(f.answers(bo, ToServer.ReadLatest(all, 1)), UnknownLeaf)
+    assertEquals(f.state.registry.branchesOf(f.state.registry.snallians(almaIn.snallian)).map(_.text), Seq("/snallian/alma", "/friends"))
+    assertEquals(f.restored, f.state.registry)
 
   test("strangerIsRefused: someone with an invitation may take some time, but not others"):
     val f = Fixture()

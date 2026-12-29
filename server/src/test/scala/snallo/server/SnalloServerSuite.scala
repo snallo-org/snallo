@@ -330,6 +330,16 @@ class SnalloServerSuite extends munit.FunSuite:
       assertEquals(after.snallians, before.snallians)
       assertNotEquals(after.client, before.client)
 
+  directories.test("topBranch: a branch is given once, to someone who exists, and not with any name"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    withServer(dir)(port => Client(port).accept(code, TestClient()))
+    def give(name: String, userId: String) =
+      val eventStore = EventStore.open(dir).orFail
+      try Admin(StateStore(eventStore), RealEnv).giveBranch(name, userId) finally eventStore.close()
+    for (name, userId) <- Seq("friends" -> "bo", "snallo" -> "alma", "Å" -> "alma") do assert(give(name, userId).isLeft, name)
+    assertEquals(give("friends", "alma"), Right(snallo.Path("friends")))
+    assert(give("friends", "alma").isLeft)
+
   directories.test("createAndRead: snalls can be read as the latest, after and before a number"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>

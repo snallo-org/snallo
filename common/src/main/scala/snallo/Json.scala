@@ -31,6 +31,7 @@ object Json extends upickle.AttributeTagged:
   given ReadWriter[LeafType] = ReadWriter.derived
   given ReadWriter[Leaf]     = ReadWriter.derived
   given ReadWriter[Bookmark] = ReadWriter.derived
+  given ReadWriter[GroupInvite] = ReadWriter.derived
   given ReadWriter[Content]  = ReadWriter.derived
   given ReadWriter[Event]    = ReadWriter.derived
   given ReadWriter[Entry]    = ReadWriter.derived

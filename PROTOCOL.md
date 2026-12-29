@@ -26,6 +26,8 @@ This is how a snallo client talks to the server. The requirements are in
 | `JoinLeaf` | `code` | Use an invitation to a leaf, for someone who already is a Snallian. |
 | `CreateLeaf` | `path`, `leafType` | Create a leaf in one's own branch. |
 | `Invite` | `leaf`, `name` | Create an invitation to a leaf. Only its owner may do this. |
+| `InviteGroup` | `leaf`, `maxNbrOfPeople` | Create an invitation to a leaf that many can use. It replaces the one before, if any. Only the owner of the leaf may do this. |
+| `CloseGroupInvite` | `leaf` | The invitation for a group cannot be used any more. |
 | `InviteClient` | `snallian` | Create an invitation for one more client. Snallians may only do this for themselves. |
 | `Snall` | `leaf`, `sendId`, `content` | Send a snall, which is what a message on snallo is called. The same `sendId` again gives no duplicate. |
 | `ReadLatest` | `leaf`, `maxNbrOfItems` | Ask for the newest entries. |
@@ -43,6 +45,8 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"JoinLeaf","code":"kX3v"}
 {"type":"CreateLeaf","path":"/snallian/alma/family","leafType":"Channel"}
 {"type":"Invite","leaf":"c1","name":"Bo"}
+{"type":"InviteGroup","leaf":"c1","maxNbrOfPeople":40}
+{"type":"CloseGroupInvite","leaf":"c1"}
 {"type":"InviteClient","snallian":"m1"}
 {"type":"Snall","leaf":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
 {"type":"ReadLatest","leaf":"c1","maxNbrOfItems":50}
@@ -56,25 +60,28 @@ This is how a snallo client talks to the server. The requirements are in
 | `type` | Fields | Meaning |
 |---|---|---|
 | `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
-| `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name that the inviter wrote, who the inviter is, and the path of the leaf. The last two can be null. `ForClient` has the name of the Snallian. |
+| `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name of the inviter and the path of the leaf, which both can be null. It is the same for a group. `ForClient` has the name of the Snallian. |
 | `UserIdChecked` | `userId`, `suggestion` | Answer to `CheckUserId`. The suggestion is the same userid if it is free, and otherwise one that is. |
-| `SignedIn` | `snallian`, `client`, `snallians`, `leaves`, `bookmarks` | The client is accepted. Who you are, the Snallians you meet somewhere, the leaves you can see, and how far you have read in each. |
+| `SignedIn` | `snallian`, `client`, `snallians`, `branches`, `leaves`, `bookmarks` | The client is accepted. Who you are, the Snallians you meet somewhere, the branches where you can create leaves, the leaves you can see, and how far you have read in each. |
 | `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
 | `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member. |
-| `Invited` | `name`, `code` | Answer to `Invite` and `InviteClient`: who it is for, and the code to put in the link. |
+| `Invited` | `name`, `code` | Answer to `Invite`, `InviteGroup` and `InviteClient`: who it is for (the path of the leaf for a group), and the code to put in the link. |
+| `GroupInviteChanged` | `leaf`, `invite` | The invitation for a group: how many can join, how many have joined, and the last time it works. Null if there is none. Only sent to the owner of the leaf. |
 | `Entries` | `leaf`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the leaf. |
 | `MarkedRead` | `leaf`, `nr` | How far you have read. Sent to all your clients, and to nobody else. |
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
 {"type":"Welcome","version":2,"challenge":"9fQz"}
-{"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","name":"Bo","by":"Alma","path":"/snallian/alma/family"}}
+{"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
-{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","userId":"alma","name":"Alma"}],"leaves":[{"id":"c2","path":"/snallian/alma/me","leafType":"Channel","owner":"m1","members":["m1"]},{"id":"c3","path":"/snallo/help","leafType":"Channel","owner":null,"members":[]}],"bookmarks":[{"leaf":"c2","nr":3},{"leaf":"c3","nr":0}]}
+{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","userId":"alma","name":"Alma"}],"branches":["/snallian/alma"],"leaves":[{"id":"c2","path":"/snallian/alma/me","leafType":"Channel","owner":"m1","members":["m1"]},{"id":"c3","path":"/snallo/help","leafType":"Channel","owner":null,"members":[]}],"bookmarks":[{"leaf":"c2","nr":3},{"leaf":"c3","nr":0}]}
 {"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
+{"type":"GroupInviteChanged","leaf":"c1","invite":{"maxNbrOfPeople":40,"nbrOfJoined":3,"until":1798646400000}}
+{"type":"GroupInviteChanged","leaf":"c1","invite":null}
 {"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
 {"type":"MarkedRead","leaf":"c1","nr":42}
 {"type":"Failed","reason":"BadInvite","sendId":null}
@@ -90,10 +97,12 @@ an `id` that never changes, and a **path** that says where it is and who can see
 |---|---|
 | `/snallian/alma/me` | Only Alma. Nobody can be invited. |
 | `/snallian/alma/family` | The members, which are Alma and those she has invited with a link. |
+| `/friends/all` | The members, in the same way. `/friends` is a **top branch**, which those who run snallo have given to a Snallian. |
 | `/snallo/help` | All Snallians. |
 
 - Each name in a path has 1 to 30 of the characters `a`-`z`, `0`-`9` and `_`.
-- Snallians can create leaves directly in their own branch, such as `/snallian/alma`, and own what they create.
+- Snallians can create leaves directly in their own branch, such as `/snallian/alma`, and in top branches that they have been given.
+  They own what they create.
 - A leaf that a Snallian may not see gives the same answer as one that does not exist: `UnknownLeaf`.
 - The path is also the address in the web browser.
 
@@ -106,6 +115,7 @@ an `id` that never changes, and a **path** that says where it is and who can see
 | Leaves that one Snallian owns | 100 |
 | `sendId` | 64 UTF-16 units |
 | Age of an invitation | 7 days |
+| People who join with the same invitation for a group | 100 |
 | Connections from one address at the same time | 100 |
 | Failed attempts to sign in from one address | 30 in a minute |
 | Entries in one answer | 200 |
@@ -145,7 +155,8 @@ terms, `key` is the public key exported as `spki`, and `signature` is what `sign
 
 If the connection is lost before the answer to `AcceptInvite` arrives, the client cannot know if it has joined. It then
 sends `AcceptInvite` again with the same code and the same key. If that client has already joined it is signed in, and
-nothing else happens. For all other keys the code is used up.
+nothing else happens. For all other keys the code is used up, except that a code for a group works until it is full, too old or
+closed.
 
 The code of an invitation is placed after `#` in the link. Browsers do not send that part to the server when they
 load the page, so it does not end up in log files.

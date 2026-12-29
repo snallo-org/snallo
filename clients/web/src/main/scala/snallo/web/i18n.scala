@@ -65,6 +65,7 @@ trait Texts:
   def newChannel: String
   def newChannelHow: String
   def nameOfChannel: String
+  def whichBranch: String
   def create: String
   def nothingHere: String
   def nothingHereHow: String
@@ -84,6 +85,13 @@ trait Texts:
   def createLink: String
   def linkFor(name: String): String
   def linkHow(name: String): String
+  def inviteGroup: String
+  def atMost: String
+  def createGroupLink: String
+  def groupLink: String
+  def groupLinkHow(maxNbrOfPeople: Int): String
+  def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String): String
+  def closeLink: String
   def clientLink: String
   def clientLinkHow: String
   def copy: String
@@ -121,7 +129,7 @@ object EnglishTexts extends Texts:
   def userIdTaken(userId: String) = s"$userId cannot be used. What about this one?"
   val userIdHow = "All Snallians can see your name and your userid. A made-up name is fine. The userid cannot be changed later."
   val join         = "Join"
-  val joinHow      = "The link works once, and then snallo remembers you in this web browser, without a password."
+  val joinHow      = "snallo then remembers you in this web browser, without a password. You do not need the link again."
   val joinWhere    = "Did the link open inside another app? Then open it in your usual web browser before you join."
   val earlyVersion = "This is an early test version. What you write is not end-to-end encrypted: whoever runs the server can read it."
   def welcomeBack(name: String) = s"Welcome back, $name"
@@ -137,7 +145,7 @@ object EnglishTexts extends Texts:
   val tryAgain          = "Try again"
 
   def refused(reason: Reason) = reason match
-    case Reason.BadInvite    => ("This link cannot be used", "It has already been used, it is too old, or it is not complete. Ask for a new one.")
+    case Reason.BadInvite    => ("This link cannot be used", "It has already been used, it has been closed, it is too old, or it is not complete. Ask for a new one.")
     case Reason.WrongVersion => ("There is a new version of snallo", "Load the page again to get it.")
     case _                   => ("snallo does not recognize this web browser", "Ask for a new link, and open it in this web browser.")
 
@@ -155,6 +163,7 @@ object EnglishTexts extends Texts:
   val newChannel     = "New channel"
   val newChannelHow  = "You own it, and only those you invite can see it."
   val nameOfChannel  = "Name of the channel"
+  val whichBranch    = "Branch"
   val create         = "Create"
   val nothingHere    = "There is nothing here that you can see"
   val nothingHereHow = "Either it does not exist, or you are not a member. Ask someone who is for an invitation."
@@ -177,6 +186,15 @@ object EnglishTexts extends Texts:
   val createLink    = "Create link"
   def linkFor(name: String) = s"Link for $name"
   def linkHow(name: String) = s"Send it only to $name. It works once, within ${Protocol.InviteDays} days, and whoever opens it first gets in. It is not shown again."
+  val inviteGroup     = "Invite a group"
+  val atMost          = "At most this many people"
+  val createGroupLink = "Create link for a group"
+  val groupLink       = "Link for a group"
+  def groupLinkHow(maxNbrOfPeople: Int) =
+    s"Send it only to the group, for example by mail. Up to $maxNbrOfPeople can join with it, within ${Protocol.InviteDays} days. Whoever has the link can get in, so do not put it on a web page. It is not shown again, but you can close it among the members."
+  def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
+    s"$nbrOfJoined of $maxNbrOfPeople have joined with the link. It works until $until."
+  val closeLink     = "Close the link"
   val clientLink    = "Link for one more client"
   val clientLinkHow = s"Open it in another web browser where you want to use snallo, for example on your phone. It works once, within ${Protocol.InviteDays} days. Do not give it to anyone else: whoever opens it gets in as you."
   val copy   = "Copy"
@@ -188,7 +206,7 @@ object EnglishTexts extends Texts:
     case Notice.LinkNotUsed => "You already use snallo in this web browser, so the link was not used. It still works for the person it is meant for."
     case Notice.NotDone(Reason.NotAllowed) => "You are not allowed to do that."
     case Notice.NotDone(Reason.PathTaken)  => "There is already something with that name."
-    case Notice.NotDone(Reason.BadInvite)  => "This link cannot be used. It has already been used, it is too old, or it is not complete."
+    case Notice.NotDone(Reason.BadInvite)  => "This link cannot be used. It has already been used, it has been closed, it is too old, or it is not complete."
     case Notice.NoAnswer                   => "The connection was lost before it was done. Try again when you are connected."
     case Notice.NotDone(_)                 => "That did not work."
 
@@ -227,7 +245,7 @@ object SwedishTexts extends Texts:
   def userIdTaken(userId: String) = s"$userId går inte att använda. Vad sägs om det här?"
   val userIdHow = "Alla snallianer kan se ditt namn och ditt userid. Det går bra med ett påhittat namn. Ditt userid går inte att byta senare."
   val join         = "Gå med"
-  val joinHow      = "Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord."
+  val joinHow      = "Sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord. Du behöver inte länken igen."
   val joinWhere    = "Öppnades länken inuti en annan app? Öppna den då i din vanliga webbläsare innan du går med."
   val earlyVersion = "Det här är en tidig testversion. Det du skriver är inte totalsträckskrypterat: den som sköter servern kan läsa det."
   def welcomeBack(name: String) = s"Välkommen tillbaka, $name"
@@ -243,7 +261,7 @@ object SwedishTexts extends Texts:
   val tryAgain          = "Försök igen"
 
   def refused(reason: Reason) = reason match
-    case Reason.BadInvite    => ("Länken går inte att använda", "Den är redan använd, för gammal eller inte fullständig. Be om en ny.")
+    case Reason.BadInvite    => ("Länken går inte att använda", "Den är redan använd, stängd, för gammal eller inte fullständig. Be om en ny.")
     case Reason.WrongVersion => ("Det finns en ny version av snallo", "Ladda om sidan för att få den.")
     case _                   => ("snallo känner inte igen den här webbläsaren", "Be om en ny länk, och öppna den i den här webbläsaren.")
 
@@ -261,6 +279,7 @@ object SwedishTexts extends Texts:
   val newChannel     = "Ny kanal"
   val newChannelHow  = "Du äger den, och bara de du bjuder in kan se den."
   val nameOfChannel  = "Kanalens namn"
+  val whichBranch    = "Gren"
   val create         = "Skapa"
   val nothingHere    = "Här finns inget som du kan se"
   val nothingHereHow = "Antingen finns det inte, eller så är du inte medlem. Be någon som är det om en inbjudan."
@@ -283,6 +302,15 @@ object SwedishTexts extends Texts:
   val createLink    = "Skapa länk"
   def linkFor(name: String) = s"Länk till $name"
   def linkHow(name: String) = s"Skicka den bara till $name. Den fungerar en gång, inom ${Protocol.InviteDays} dagar, och den som öppnar den först kommer in. Den visas inte igen."
+  val inviteGroup     = "Bjud in en grupp"
+  val atMost          = "Högst så här många"
+  val createGroupLink = "Skapa länk till en grupp"
+  val groupLink       = "Länk till en grupp"
+  def groupLinkHow(maxNbrOfPeople: Int) =
+    s"Skicka den bara till gruppen, till exempel med mejl. Högst $maxNbrOfPeople kan gå med via den, inom ${Protocol.InviteDays} dagar. Den som har länken kommer in, så lägg inte ut den på en webbsida. Den visas inte igen, men du kan stänga den bland medlemmarna."
+  def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
+    s"$nbrOfJoined av $maxNbrOfPeople har gått med via länken. Den fungerar till och med $until."
+  val closeLink     = "Stäng länken"
   val clientLink    = "Länk till en klient till"
   val clientLinkHow = s"Öppna den i en annan webbläsare där du vill använda snallo, till exempel i telefonen. Den fungerar en gång, inom ${Protocol.InviteDays} dagar. Ge den inte till någon annan: den som öppnar den kommer in som du."
   val copy   = "Kopiera"
@@ -294,7 +322,7 @@ object SwedishTexts extends Texts:
     case Notice.LinkNotUsed => "Du använder redan snallo i den här webbläsaren, så länken användes inte. Den fungerar fortfarande för den som ska ha den."
     case Notice.NotDone(Reason.NotAllowed) => "Det får du inte göra."
     case Notice.NotDone(Reason.PathTaken)  => "Det finns redan något med det namnet."
-    case Notice.NotDone(Reason.BadInvite)  => "Länken går inte att använda. Den är redan använd, för gammal eller inte fullständig."
+    case Notice.NotDone(Reason.BadInvite)  => "Länken går inte att använda. Den är redan använd, stängd, för gammal eller inte fullständig."
     case Notice.NoAnswer                   => "Anslutningen bröts innan det var klart. Försök igen när du är ansluten."
     case Notice.NotDone(_)                 => "Det gick inte."
 

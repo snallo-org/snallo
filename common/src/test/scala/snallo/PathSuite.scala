@@ -28,10 +28,19 @@ class PathSuite extends munit.FunSuite:
     for path <- Seq(Tree.home(alma), Tree.home(alma) / "family", Tree.home(alma) / "me" / "me", Tree.Snallo / "me", Tree.Open / "alma" / "me") do
       assert(!Tree.isMe(path), path)
 
-  test("channelOwner: a Snallian can create leaves directly in their own branch"):
-    assert(Tree.mayCreate(alma, Tree.home(alma) / "family"))
-    for path <- Seq(Tree.home(UserId("bo")) / "family", Tree.home(alma), Tree.home(alma) / "a" / "b", Tree.home(alma) / "Å", Tree.Snallo / "x", Tree.Open / "alma") do
-      assert(!Tree.mayCreate(alma, path), path)
+  test("channelOwner, topBranch: a Snallian can create leaves directly in branches of their own"):
+    val own = Seq(Tree.home(alma), Path("friends"))
+    for path <- Seq(Tree.home(alma) / "family", Path("friends") / "all") do assert(Tree.mayCreate(own, path), path)
+    for path <- Seq(
+      Tree.home(UserId("bo")) / "family", Tree.home(alma), Tree.home(alma) / "a" / "b", Tree.home(alma) / "Å", Tree.Snallo / "x",
+      Tree.Open / "alma", Path("friends"), Path("others") / "all",
+    ) do assert(!Tree.mayCreate(own, path), path)
+
+  test("topBranch: only members see what is in it, and some names cannot be used"):
+    assertEquals(Tree.audience(Path("friends") / "all"), Audience.Members)
+    assertEquals(Tree.audience(Path("friends") / "me"), Audience.Members)
+    for ok <- Seq("friends", "runt_bord2") do assert(Tree.mayBeTopBranch(ok), ok)
+    for bad <- Seq("", "snallian", "open", "snallo", "ws", "admin", "Friends", "a/b", "main.js") do assert(!Tree.mayBeTopBranch(bad), bad)
 
   test("channelTree: a text becomes a name with the letters that are left"):
     assertEquals(Path.nameFrom("  Åsas nya båt! ", space = "_"), "asas_nya_bat")

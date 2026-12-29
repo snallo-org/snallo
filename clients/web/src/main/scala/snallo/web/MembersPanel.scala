@@ -3,16 +3,18 @@ package snallo.web
 import snallo.*
 import snallo.client.{ClientState, Input}
 import com.raquo.laminar.api.L.{Input as _, *}
+import scala.scalajs.js
 
 /** Who can see the leaf that is shown, and who the user is. */
-class MembersPanel(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
+class MembersPanel(state: Signal[ClientState], language: Language, tell: Input => Unit):
+  private val texts = language.texts
   private val leaf = state.map(_.leaf).distinct
-  private val canInvite = state.map(s => s.isOnline && !s.isInviting).distinct
+  private val canInvite = state.map(_.canAskForInvitation).distinct
 
   val element: HtmlElement = asideTag(
     cls := "members",
     child.maybe <-- leaf.map(_.map(_.audience)).distinct.map(_.map(whoCanSee)),
-    child.maybe <-- state.map(s => s.leaf.filter(l => s.me.exists(l.canInvite)).map(_.id)).distinct.map(_.map(inviteForm)),
+    child.maybe <-- state.map(s => s.leaf.filter(l => s.me.exists(l.canInvite)).map(_.id)).distinct.map(_.map(leaf => div(cls := "invite", inviteForm(leaf), groupSection(leaf)))),
     child.maybe <-- state.map(_.self).distinct.map(_.map(you)),
     p(cls := "muted", texts.earlyVersion),
   )
@@ -68,3 +70,37 @@ class MembersPanel(state: Signal[ClientState], texts: Texts, tell: Input => Unit
         name.set("")
       },
     )
+
+  /** One link that many can use. */
+  private def groupSection(leaf: LeafId): HtmlElement =
+    val open = state.map(_.groupInvites.get(leaf)).distinct
+    sectionTag(
+      cls := "group",
+      h2(texts.inviteGroup),
+      child <-- open.map(_.isDefined).distinct.map: isOpen =>
+        if !isOpen then groupForm(leaf)
+        else div(
+          p(child.text <-- open.map(_.fold("")(g => texts.groupStatus(g.nbrOfJoined, g.maxNbrOfPeople, date(g.until))))),
+          button(
+            tpe := "button", texts.closeLink,
+            disabled <-- state.map(!_.isOnline).distinct,
+            onClick --> (_ => tell(Input.CloseGroupInvite(leaf))),
+          ),
+        ),
+    )
+
+  private def groupForm(leaf: LeafId): HtmlElement =
+    val typed = Var("40")
+    val chosen = typed.signal.map(_.toIntOption.filter(n => n >= 1 && n <= Protocol.MaxNbrInGroup))
+    form(
+      label(
+        span(texts.atMost),
+        input(tpe := "number", minAttr := "1", maxAttr := Protocol.MaxNbrInGroup.toString, controlled(value <-- typed, onInput.mapToValue --> typed)),
+      ),
+      button(tpe := "submit", texts.createGroupLink, disabled <-- chosen.combineWith(canInvite).map((n, can) => n.isEmpty || !can)),
+      onSubmit.preventDefault.compose(_.withCurrentValueOf(chosen)) --> ((_, n) => n.foreach(n => tell(Input.InviteGroup(leaf, n)))),
+    )
+
+  private def date(at: Millis): String =
+    new js.Date(at.value.toDouble).asInstanceOf[js.Dynamic]
+      .toLocaleDateString(language.code, js.Dynamic.literal(day = "numeric", month = "long")).asInstanceOf[String]

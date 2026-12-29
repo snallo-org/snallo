@@ -14,5 +14,6 @@ WORKDIR /data
 
 # Snallo needs little memory. If there is not enough, it is better to stop and be started again than to go on half alive.
 ENTRYPOINT ["java", "-Xmx64m", "-XX:+UseSerialGC", "-XX:MaxMetaspaceSize=64m", "-XX:ReservedCodeCacheSize=48m", \
-  "-XX:+ExitOnOutOfMemoryError", "-cp", "/opt/snallo/*", "snallo.server.Main", "--config", "/etc/snallo/snallo.conf"]
+  "-XX:+ExitOnOutOfMemoryError", "--sun-misc-unsafe-memory-access=allow", \
+  "-cp", "/opt/snallo/*", "snallo.server.Main", "--config", "/etc/snallo/snallo.conf"]
 CMD ["run"]

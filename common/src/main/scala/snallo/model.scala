@@ -26,6 +26,11 @@ case class Leaf(id: LeafId, path: Path, leafType: LeafType, owner: Option[Snalli
 
   def canInvite(snallian: SnallianId): Boolean = owner.contains(snallian) && audience == Audience.Members
 
+/** A link that many can use to join a leaf. Its owner can see how many who have done it.
+  * @param until the link does not work after this
+  */
+case class GroupInvite(maxNbrOfPeople: Int, nbrOfJoined: Int, until: Millis)
+
 /** How far a Snallian has read in a leaf: everything up to and including this entry. Others cannot see it. */
 case class Bookmark(leaf: LeafId, nr: EntryNr)
 

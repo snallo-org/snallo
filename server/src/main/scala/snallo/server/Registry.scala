@@ -11,11 +11,20 @@ enum InviteFor:
     * @param leaf nothing if the person is only invited to snallo
     */
   case Person(name: String, invitedBy: Option[SnallianId], leaf: Option[LeafId])
+  /** A link that many can use. There is at most one for each leaf. */
+  case Group(invitedBy: SnallianId, leaf: LeafId, maxNbrOfPeople: Int)
   case NewClient(snallian: SnallianId)
 
-/** An invitation that has not been used, and when it was created. */
-case class OpenInvite(inviteFor: InviteFor, at: Millis):
-  def isTooOld(now: Millis): Boolean = now.value - at.value > Protocol.InviteDays * 24L * 60 * 60 * 1000
+/** An invitation that has not been used, or that is for a group, and when it was created. */
+case class OpenInvite(inviteFor: InviteFor, at: Millis, nbrOfJoined: Int = 0):
+  /** It cannot be used after this. */
+  def until: Millis = Millis(at.value + Protocol.InviteDays * 24L * 60 * 60 * 1000)
+
+  def canBeUsed(now: Millis): Boolean = now.value <= until.value && !isFull
+
+  private def isFull: Boolean = inviteFor match
+    case InviteFor.Group(_, _, maxNbrOfPeople) => nbrOfJoined >= maxNbrOfPeople
+    case _                                     => false
 
 /** Something that has changed among Snallians, clients, invitations and leaves. This is what is stored on disk.
   * The code of an invitation is never stored, only a hash of it.
@@ -31,6 +40,8 @@ enum Change:
   )
   case MemberJoined(codeHash: String, leaf: LeafId, snallian: SnallianId, at: Millis)
   case ClientJoined(codeHash: String, client: Client, at: Millis)
+  case InviteClosed(codeHash: String, at: Millis)
+  case TopBranchGiven(branch: Path, owner: SnallianId, at: Millis)
 
 /** The Snallians, clients, invitations and leaves that all changes so far have led to. */
 case class Registry(
@@ -38,7 +49,8 @@ case class Registry(
   inviters: Map[SnallianId, SnallianId] = Map.empty,
   clients: Map[ClientId, Client] = Map.empty,
   openInvites: Map[String, OpenInvite] = Map.empty,
-  usedInvites: Map[String, ClientId] = Map.empty, // only those that let a client in
+  usedInvites: Map[String, Set[ClientId]] = Map.empty, // only those that let a client in
+  topBranches: Map[Path, SnallianId] = Map.empty,      // only those that someone has been given
   leaves: Map[LeafId, Leaf] = Map.empty,
 ):
   import Change.*
@@ -53,23 +65,30 @@ case class Registry(
         inviters = inviters ++ invitedBy.map(snallian.id -> _),
       ).withClient(codeHash, client).withLeaf(me).withMember(joined, snallian.id)
     case MemberJoined(codeHash, leaf, snallian, _) =>
-      copy(openInvites = openInvites - codeHash).withMember(Some(leaf), snallian)
+      withUsed(codeHash).withMember(Some(leaf), snallian)
     case ClientJoined(codeHash, client, _) => withClient(codeHash, client)
+    case InviteClosed(codeHash, _)         => copy(openInvites = openInvites - codeHash)
+    case TopBranchGiven(branch, owner, _)  => copy(topBranches = topBranches + (branch -> owner))
+
+  /** An invitation for one person cannot be used again. One for a group is kept, also when it is full. */
+  private def withUsed(codeHash: String): Registry = openInvites.get(codeHash) match
+    case Some(invite @ OpenInvite(_: InviteFor.Group, _, nbrOfJoined)) =>
+      copy(openInvites = openInvites + (codeHash -> invite.copy(nbrOfJoined = nbrOfJoined + 1)))
+    case _ => copy(openInvites = openInvites - codeHash)
 
   private def withLeaf(leaf: Leaf): Registry = copy(leaves = leaves + (leaf.id -> leaf))
 
   private def withMember(leaf: Option[LeafId], snallian: SnallianId): Registry =
     leaf.flatMap(leaves.get).filterNot(_.members.contains(snallian)).fold(this)(l => withLeaf(l.copy(members = l.members :+ snallian)))
 
-  private def withClient(codeHash: String, client: Client): Registry = copy(
+  private def withClient(codeHash: String, client: Client): Registry = withUsed(codeHash).copy(
     clients = clients + (client.id -> client),
-    openInvites = openInvites - codeHash,
-    usedInvites = usedInvites + (codeHash -> client.id),
+    usedInvites = usedInvites + (codeHash -> (usedInvites.getOrElse(codeHash, Set.empty) + client.id)),
   )
 
   /** The client that joined with this invitation, if it has this key. */
   def joinedWith(codeHash: String, key: PublicKey): Option[Client] =
-    usedInvites.get(codeHash).flatMap(clients.get).filter(_.key == key)
+    usedInvites.getOrElse(codeHash, Set.empty).flatMap(clients.get).find(_.key == key)
 
   def isTaken(userId: UserId): Boolean = snallians.values.exists(_.userId == userId)
 
@@ -78,5 +97,16 @@ case class Registry(
   /** In an order that is always the same. */
   def leavesSeenBy(snallian: SnallianId): Seq[Leaf] =
     leaves.values.filter(_.canBeSeenBy(snallian)).toSeq.sortBy(_.path.text)
+
+  /** The link for a group to join this leaf, with the hash of its code. */
+  def groupInvite(leaf: LeafId): Option[(String, OpenInvite)] =
+    openInvites.find((_, invite) => invite.inviteFor match
+      case InviteFor.Group(_, l, _) => l == leaf
+      case _                        => false
+    )
+
+  /** Where the Snallian can create leaves. */
+  def branchesOf(snallian: Snallian): Seq[Path] =
+    Tree.home(snallian.userId) +: topBranches.collect { case (branch, owner) if owner == snallian.id => branch }.toSeq.sortBy(_.text)
 
   def nbrOfLeavesOwnedBy(snallian: SnallianId): Int = leaves.values.count(_.owner.contains(snallian))

@@ -28,8 +28,7 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
 
   private def newDialog: HtmlElement =
     val groups = state.map: s =>
-      val home = s.self.map(me => Tree.home(me.userId))
-      val (own, others) = s.leaves.sortBy(l => (!Tree.isMe(l.path), l.path.text)).partition(l => home.exists(l.path.isIn))
+      val (own, others) = s.leaves.sortBy(l => (!Tree.isMe(l.path), l.path.text)).partition(l => l.owner.isDefined && l.owner == s.me)
       val (forEveryone, invited) = others.partition(_.isForEveryone)
       Seq(texts.yours -> own, texts.invitedTo -> invited, texts.forEveryone -> forEveryone)
         .map((title, leaves) => title -> leaves.map(l => (l.id, l.path))).filter(_._2.nonEmpty)
@@ -59,10 +58,21 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
   private def createForm: HtmlElement =
     val typed = Var("")
     val name = typed.signal.map(Path.nameFrom(_, space = "_"))
-    val home = state.map(_.self.fold("")(me => s"${Tree.home(me.userId).text}/")).distinct
+    val branches = state.map(_.branches).distinct
+    val chosen = Var(Option.empty[Path])
+    val branch = chosen.signal.combineWith(branches).map((chosen, branches) => chosen.orElse(branches.headOption))
+    val path = branch.combineWith(name).map((branch, name) => branch.filter(_ => name.nonEmpty).map(_ / name))
     form(
       cls := "create",
       h3(texts.newChannel),
+      // Most Snallians only have one branch.
+      child.maybe <-- branches.map(all => Option.when(all.size > 1)(
+        select(
+          aria.label := texts.whichBranch,
+          all.map(b => option(value := b.text, s"${b.text}/")),
+          onChange.mapToValue --> (text => chosen.set(Path.read(text))),
+        )
+      )),
       input(
         placeholder := texts.nameOfChannel,
         aria.label := texts.nameOfChannel,
@@ -70,13 +80,13 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
         maxLength := Path.MaxNameLength,
         controlled(value <-- typed, onInput.mapToValue --> typed),
       ),
-      p(cls := "muted", child.text <-- home.combineWith(name).map((home, name) => if name.isEmpty then texts.newChannelHow else home + name)),
+      p(cls := "muted", child.text <-- path.map(_.fold(texts.newChannelHow)(_.text))),
       button(
         tpe := "submit", texts.create,
-        disabled <-- name.combineWith(state.map(_.isOnline).distinct).map((name, isOnline) => name.isEmpty || !isOnline),
+        disabled <-- path.combineWith(state.map(_.isOnline).distinct).map((path, isOnline) => path.isEmpty || !isOnline),
       ),
-      onSubmit.preventDefault.compose(_.withCurrentValueOf(name)) --> { (_, name) =>
-        tell(Input.CreateChannel(name))
+      onSubmit.preventDefault.compose(_.withCurrentValueOf(path)) --> { (_, path) =>
+        path.foreach(p => tell(Input.CreateChannel(p)))
         close()
       },
     )

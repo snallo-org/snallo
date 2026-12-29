@@ -78,5 +78,11 @@ object Tree:
   def audience(path: Path): Audience =
     if path.isIn(Snallo) then Audience.Everyone else if isMe(path) then Audience.OnlyMe else Audience.Members
 
-  /** For now directly in one's own branch only. */
-  def mayCreate(userId: UserId, path: Path): Boolean = path.branch == home(userId) && Path.isNameOk(path.name)
+  /** A top branch for a group, such as /friends, is given by those who run snallo. The rule is the same as for a userid. */
+  def mayBeTopBranch(name: String): Boolean = UserId.isOk(UserId(name)) && name != WebSocketName
+
+  /** The clients connect to /ws, so it is not a place in the tree. */
+  val WebSocketName = "ws"
+
+  /** For now directly in one's own branch only, or in a top branch that one has been given. */
+  def mayCreate(ownBranches: Seq[Path], path: Path): Boolean = ownBranches.contains(path.branch) && Path.isNameOk(path.name)

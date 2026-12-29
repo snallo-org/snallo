@@ -12,6 +12,7 @@ case class ClientState(
   heardAt: Long = 0,                 // when something last came from the server
   me: Option[SnallianId] = None,
   snallians: Vector[Snallian] = Vector.empty,
+  branches: Vector[Path] = Vector.empty, // where this Snallian can create leaves
   leaves: Vector[Leaf] = Vector.empty,
   histories: Map[LeafId, History] = Map.empty,
   bookmarks: Map[LeafId, EntryNr] = Map.empty, // how far this Snallian has read, on any client
@@ -22,12 +23,14 @@ case class ClientState(
   profile: Option[Profile] = None,     // what a new person has chosen
   askedUserId: Option[UserId] = None,  // the last one that a new person was interested in
   checkedUserId: Option[CheckedUserId] = None,
-  isInviting: Boolean = false,       // waiting for the server to create an invitation
-  isInvitingClient: Boolean = false, // the last invitation that was asked for is for one more client
+  inviting: Option[Invitee] = None,      // waiting for the server to create an invitation
+  groupInvites: Map[LeafId, GroupInvite] = Map.empty, // only in leaves where this Snallian can invite
   invitation: Option[Invitation] = None,
   notice: Option[Notice] = None,
 ):
   def isOnline: Boolean = link == Link.Online
+
+  def canAskForInvitation: Boolean = isOnline && inviting.isEmpty
 
   def snallian(id: SnallianId): Option[Snallian] = snallians.find(_.id == id)
 
@@ -89,7 +92,13 @@ case class CheckedUserId(userId: UserId, suggestion: UserId):
   def isFree: Boolean = suggestion == userId
 
 /** An invitation that this Snallian has just created, to be passed on. */
-case class Invitation(name: String, code: InviteCode, isForClient: Boolean)
+case class Invitation(invitee: Invitee, code: InviteCode)
+
+enum Invitee:
+  case Person(name: String)
+  case Group(maxNbrOfPeople: Int)
+  /** One more client of this Snallian. */
+  case OwnClient
 
 /** Something to tell the user once. */
 enum Notice:

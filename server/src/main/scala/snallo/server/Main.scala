@@ -9,9 +9,10 @@ object Main:
       |  run                    start the server
       |  invite-admin <name>    print an invitation link for the first Snallian, or for someone else that no Snallian invites
       |  invite-client <userid> print an invitation link for a new client of a Snallian
+      |  give-branch <name> <userid>  give a Snallian a branch at the top, such as /friends, to create channels in
       |  try-mail <address>     send a test mail, also while the server is running
       |
-      |Stop the server before using the commands that print a link. Settings are read from the given file, or from snallo.conf in the
+      |Stop the server before using the commands that print a link or give a branch. Settings are read from the given file, or from snallo.conf in the
       |current directory if there is one. All settings and their default values are in snallo.conf.example.""".stripMargin
 
   def main(args: Array[String]): Unit =
@@ -36,6 +37,8 @@ object Main:
       case Seq("run")                 => withStore((config, store) => run(config, store))
       case Seq("invite-admin", name)  => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteAdmin(name)))
       case Seq("invite-client", id)   => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteClient(id)))
+      case Seq("give-branch", name, id) => withStore: (_, store) =>
+        Admin(store, RealEnv).giveBranch(name, id).map(b => println(s"$id can now create channels in ${b.text}"))
       case Seq("try-mail", address)   => tryMail(configFile, address)
       case _                          => Left(usage)
 

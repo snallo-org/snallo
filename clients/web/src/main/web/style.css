@@ -34,7 +34,7 @@ body {
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: 1.1rem; }
 h2, h3 { font-size: 1rem; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 button {
   min-height: 2.75rem;
   padding: 0 1rem;
@@ -45,7 +45,7 @@ button {
 }
 button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button:disabled { opacity: .5; cursor: default; }
-input, textarea {
+input, textarea, select {
   width: 100%;
   padding: .6rem .75rem;
   border: 1px solid var(--line);
@@ -107,7 +107,8 @@ input, textarea {
 .members li, .you div { display: grid; padding: .3rem 0; }
 .members span { overflow-wrap: anywhere; }
 .members section { display: grid; gap: .5rem; }
-.members form { display: grid; gap: .5rem; }
+.members form, .members form label, .group div { display: grid; gap: .5rem; }
+.invite { display: grid; gap: 1rem; }
 .top .show-members { display: none; }
 
 .chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; position: relative; }

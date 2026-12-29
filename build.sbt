@@ -3,6 +3,11 @@ ThisBuild / version      := "0.1.0-SNAPSHOT"
 ThisBuild / scalaVersion := "3.10.1"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all")
 
+/** Some libraries are built with an older Scala, where a lazy val uses sun.misc.Unsafe. Java 24 and later warn about that.
+  * The Containerfile has the same option.
+  */
+val quietAboutUnsafe = "--sun-misc-unsafe-memory-access=allow"
+
 lazy val stage = taskKey[File]("Gathers all that is needed to run the server in one directory")
 
 lazy val root = project
@@ -36,9 +41,11 @@ lazy val server = project
       "org.scalameta"              %% "munit"                        % "1.3.7" % Test,
     ),
     run / fork          := true,
+    run / javaOptions   += quietAboutUnsafe,
     run / outputStrategy := Some(StdoutOutput),
     run / baseDirectory := (ThisBuild / baseDirectory).value,
     Test / fork         := true,
+    Test / javaOptions  += quietAboutUnsafe,
     Test / testForkedParallel := true, // the suites do not depend on each other, and some of them wait a lot
     stage := {
       val target = (ThisBuild / baseDirectory).value / "server" / "target" / "app"

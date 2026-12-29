@@ -33,11 +33,13 @@ enum Input:
   case Seen(leaf: LeafId, nr: EntryNr)
   /** Go to a place in the tree, or to one's own channel. */
   case GoTo(place: Option[Path])
-  /** Create a channel in one's own branch. */
-  case CreateChannel(name: String)
+  /** Create a channel in one of one's own branches. */
+  case CreateChannel(path: Path)
   case AcceptOffer
   case DeclineOffer
   case Invite(leaf: LeafId, name: String)
+  case InviteGroup(leaf: LeafId, maxNbrOfPeople: Int)
+  case CloseGroupInvite(leaf: LeafId)
   case InviteClient(snallian: SnallianId)
   case CloseInvitation
   case CloseNotice
@@ -89,7 +91,7 @@ object ClientCore:
 
     case Input.Join(profile) => state.access match
       case Invited(code, invite) =>
-        val invitedTo = invite.collect { case InviteInfo.ForPerson(_, _, Some(path)) => path }
+        val invitedTo = invite.collect { case InviteInfo.ForPerson(_, Some(path)) => path }
         (state.copy(profile = profile, awaited = invitedTo), Vector(CreateKey(code)))
       case _ => (state, Vector.empty)
 
@@ -146,11 +148,10 @@ object ClientCore:
 
     case Input.GoTo(place) => (state.copy(place = place), Vector.empty)
 
-    case Input.CreateChannel(name) => state.self.map(s => Tree.home(s.userId) / name) match
-      case Some(path) if state.leaves.exists(_.path == path) => (state.copy(place = Some(path)), Vector.empty)
-      case Some(path) if state.isOnline =>
-        ask(state.copy(awaited = Some(path)), now, ToServer.CreateLeaf(path, LeafType.Channel))
-      case _ => (state, Vector.empty)
+    case Input.CreateChannel(path) =>
+      if state.leaves.exists(_.path == path) then (state.copy(place = Some(path)), Vector.empty)
+      else if state.isOnline then ask(state.copy(awaited = Some(path)), now, ToServer.CreateLeaf(path, LeafType.Channel))
+      else (state, Vector.empty)
 
     case Input.AcceptOffer => state.offer match
       case Some(offer) if state.isOnline =>
@@ -158,8 +159,11 @@ object ClientCore:
       case _ => (state, Vector.empty)
     case Input.DeclineOffer => (state.copy(offer = None), Vector.empty)
 
-    case Input.Invite(leaf, name)     => askForInvitation(state, now, ToServer.Invite(leaf, name))
-    case Input.InviteClient(snallian) => askForInvitation(state, now, ToServer.InviteClient(snallian))
+    case Input.Invite(leaf, name)     => askForInvitation(state, now, Invitee.Person(name), ToServer.Invite(leaf, name))
+    case Input.InviteClient(snallian) => askForInvitation(state, now, Invitee.OwnClient, ToServer.InviteClient(snallian))
+    case Input.InviteGroup(leaf, max) => askForInvitation(state, now, Invitee.Group(max), ToServer.InviteGroup(leaf, max))
+    case Input.CloseGroupInvite(leaf) =>
+      if state.isOnline then ask(state, now, ToServer.CloseGroupInvite(leaf)) else (state, Vector.empty)
     case Input.CloseInvitation        => (state.copy(invitation = None), Vector.empty)
     case Input.CloseNotice            => (state.copy(notice = None), Vector.empty)
 
@@ -185,13 +189,8 @@ object ClientCore:
     case _ => (state, Vector.empty) // it is asked when the server has told what the invitation is for
 
   /** It is not asked for again if the connection is lost, since the server may already have created it. */
-  private def askForInvitation(state: ClientState, now: Long, message: ToServer): Result =
-    if state.isOnline && !state.isInviting then
-      val isForClient = message match
-        case _: ToServer.InviteClient => true
-        case _                        => false
-      ask(state.copy(isInviting = true, isInvitingClient = isForClient), now, message)
-    else (state, Vector.empty)
+  private def askForInvitation(state: ClientState, now: Long, invitee: Invitee, message: ToServer): Result =
+    if state.canAskForInvitation then ask(state.copy(inviting = Some(invitee)), now, message) else (state, Vector.empty)
 
   /** The connection is lost. The client tries again after a while, and waits longer for each time that it fails. */
   private def offline(state: ClientState, now: Long): ClientState =
@@ -203,8 +202,8 @@ object ClientCore:
       link = Offline(retryAt = Option.when(isWelcome)(now + delay)),
       nbrOfFailedAttempts = state.nbrOfFailedAttempts + 1,
       waitingSince = None,
-      isInviting = false,
-      notice = if state.isInviting then Some(Notice.NoAnswer) else state.notice,
+      inviting = None,
+      notice = if state.inviting.isDefined then Some(Notice.NoAnswer) else state.notice,
       histories = state.histories.map((id, h) => id -> h.copy(askedAfter = None)),
     )
 
@@ -269,8 +268,10 @@ object ClientCore:
       )
       if isNew then ask(next, now, question(leaf.id, History())) else (next, Vector.empty)
 
-    case ToClient.Invited(name, code) =>
-      (state.copy(invitation = Some(Invitation(name, code, state.isInvitingClient)), isInviting = false), Vector.empty)
+    case ToClient.Invited(_, code) => (state.copy(invitation = state.inviting.map(Invitation(_, code)), inviting = None), Vector.empty)
+
+    case ToClient.GroupInviteChanged(leaf, invite) =>
+      (state.copy(groupInvites = invite.fold(state.groupInvites - leaf)(i => state.groupInvites + (leaf -> i))), Vector.empty)
 
     case ToClient.Entries(leaf, entries, lastNr) => gotEntries(state, leaf, entries.toVector, lastNr, now)
 
@@ -285,7 +286,7 @@ object ClientCore:
     case ToClient.Failed(reason, None) =>
       if !state.isOnline then notSignedIn(state, reason, now)
       else
-        val told = state.copy(notice = Some(Notice.NotDone(reason)), isInviting = false, awaited = None)
+        val told = state.copy(notice = Some(Notice.NotDone(reason)), inviting = None, awaited = None)
         state.access match
           case Joined(client, Some(_)) if reason == Reason.BadInvite => (told.copy(access = Joined(client)), Vector(ForgetLink))
           case _                                                     => (told, Vector.empty)
@@ -295,8 +296,8 @@ object ClientCore:
     case Joined(client, Some(`code`)) =>
       val next = state.copy(access = Joined(client))
       val shown = invite match
-        case InviteInfo.ForPerson(_, _, Some(path)) if state.leaves.exists(_.path == path) => next.copy(place = Some(path))
-        case InviteInfo.ForPerson(_, by, Some(path)) => next.copy(offer = Some(Offer(code, by, path)))
+        case InviteInfo.ForPerson(_, Some(path)) if state.leaves.exists(_.path == path) => next.copy(place = Some(path))
+        case InviteInfo.ForPerson(by, Some(path)) => next.copy(offer = Some(Offer(code, by, path)))
         case _                                       => next.copy(notice = Some(Notice.LinkNotUsed))
       (shown, Vector(ForgetLink))
     case _ => (state, Vector.empty)
@@ -335,7 +336,9 @@ object ClientCore:
       link = Online,
       me = Some(in.snallian),
       snallians = in.snallians.toVector,
+      branches = in.branches.toVector,
       leaves = in.leaves.toVector,
+      groupInvites = Map.empty, // they come after this message
       histories = state.histories.filter((id, _) => ids(id)),
       bookmarks = known ++ readOffline.map(b => b.leaf -> b.nr),
       place = found.orElse(state.place),

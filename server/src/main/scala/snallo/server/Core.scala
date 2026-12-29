@@ -119,15 +119,16 @@ class Core(env: Env):
       case _                 => failed(state, from, NotSignedIn)
 
   private def openInvite(state: State, code: InviteCode): Option[OpenInvite] =
-    state.registry.openInvites.get(env.hash(code)).filterNot(_.isTooOld(env.now()))
+    state.registry.openInvites.get(env.hash(code)).filter(_.canBeUsed(env.now()))
 
   private def lookAtInvite(state: State, from: ConnectionId, code: InviteCode): Result =
     def nameOf(snallian: SnallianId) = state.registry.snallians.get(snallian).map(_.name)
+    def pathOf(leaf: LeafId) = state.registry.leaves.get(leaf).map(_.path)
     orFailed(state, from):
       for invite <- openInvite(state, code).toRight(BadInvite) yield
         val info = invite.inviteFor match
-          case InviteFor.Person(name, by, leaf) =>
-            InviteInfo.ForPerson(name, by.flatMap(nameOf), leaf.flatMap(state.registry.leaves.get).map(_.path))
+          case InviteFor.Person(_, by, leaf) => InviteInfo.ForPerson(by.flatMap(nameOf), leaf.flatMap(pathOf))
+          case InviteFor.Group(by, leaf, _)  => InviteInfo.ForPerson(nameOf(by), pathOf(leaf))
           case InviteFor.NewClient(snallian) => InviteInfo.ForClient(nameOf(snallian).getOrElse(""))
         (state, Vector(Send(from, ToClient.InviteFound(code, info))))
 
@@ -141,30 +142,51 @@ class Core(env: Env):
         val (next, saved) = change(state, Change.ClientJoined(codeHash, client, env.now()))
         val (last, sent) = signedIn(next, from, client)
         Right((last, saved ++ sent))
+      case InviteFor.Person(_, invitedBy, joined) => joinAsNew(state, from, codeHash, clientId, invitedBy, joined, key, profile)
+      case InviteFor.Group(invitedBy, joined, _) => joinAsNew(state, from, codeHash, clientId, Some(invitedBy), Some(joined), key, profile)
 
-      case InviteFor.Person(_, invitedBy, joined) =>
-        for
-          chosen <- profile.toRight(BadUserId)
-          _      <- check(UserId.isOk(chosen.userId) && !state.registry.isTaken(chosen.userId), BadUserId)
-          _      <- check(Validate.isNameOk(chosen.name), BadMessage)
-        yield
-          val snallian = Snallian(SnallianId(env.newId()), chosen.userId, chosen.name)
-          val client = Client(clientId, snallian.id, key)
-          val me = Leaf(LeafId(env.newId()), Tree.me(snallian.userId), LeafType.Channel, Some(snallian.id), Seq(snallian.id))
-          val (registered, saved) = change(state, Change.SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, env.now()))
-          // What was written before does not count as unread for someone who is new.
-          val (next, marked) = readAll(withLog(registered, me.id), snallian.id, registered.registry.leavesSeenBy(snallian.id).map(_.id))
-          val told = joined.toVector.flatMap(tellAbout(next, _)) // the new Snallian is not signed in yet
-          val (last, sent) = signedIn(next, from, client)
-          (last, saved ++ marked ++ sent ++ told)
+  private def joinAsNew(
+    state: State, from: ConnectionId, codeHash: String, clientId: ClientId, invitedBy: Option[SnallianId], joined: Option[LeafId],
+    key: PublicKey, profile: Option[Profile],
+  ): Either[Reason, Result] =
+    for
+      chosen <- profile.toRight(BadUserId)
+      _      <- check(UserId.isOk(chosen.userId) && !state.registry.isTaken(chosen.userId), BadUserId)
+      _      <- check(Validate.isNameOk(chosen.name), BadMessage)
+    yield
+      val snallian = Snallian(SnallianId(env.newId()), chosen.userId, chosen.name)
+      val client = Client(clientId, snallian.id, key)
+      val me = Leaf(LeafId(env.newId()), Tree.me(snallian.userId), LeafType.Channel, Some(snallian.id), Seq(snallian.id))
+      val (registered, saved) = change(state, Change.SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, env.now()))
+      // What was written before does not count as unread for someone who is new.
+      val (next, marked) = readAll(withLog(registered, me.id), snallian.id, registered.registry.leavesSeenBy(snallian.id).map(_.id))
+      val told = joined.toVector.flatMap(leaf => tellAbout(next, leaf) ++ tellAboutGroup(next, leaf)) // the new Snallian is not signed in yet
+      val (last, sent) = signedIn(next, from, client)
+      (last, saved ++ marked ++ sent ++ told)
 
   private def signedIn(state: State, from: ConnectionId, client: Client): Result =
     val leaves = state.registry.leavesSeenBy(client.snallian)
     // Only those that the Snallian meets somewhere.
     val met = leaves.flatMap(l => l.members ++ (if l.isForEveryone then state.logs(l.id).writers else Set.empty)).toSet + client.snallian
     val bookmarks = leaves.map(l => Bookmark(l.id, state.bookmark(client.snallian, l.id)))
-    val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), leaves, bookmarks)
-    (withConnection(state, from, Connection(client = Some(client))), Vector(Send(from, message)))
+    val branches = state.registry.snallians.get(client.snallian).toSeq.flatMap(state.registry.branchesOf)
+    val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), branches, leaves, bookmarks)
+    val groups = leaves.filter(_.canInvite(client.snallian)).flatMap(l => groupInvite(state, l.id).map(g => ToClient.GroupInviteChanged(l.id, Some(g))))
+    (withConnection(state, from, Connection(client = Some(client))), (message +: groups).toVector.map(Send(from, _)))
+
+  /** None if there is no link for a group, or if it is too old. */
+  private def groupInvite(state: State, leaf: LeafId): Option[GroupInvite] =
+    state.registry.groupInvite(leaf).map(_._2).collect:
+      case invite @ OpenInvite(InviteFor.Group(_, _, maxNbrOfPeople), _, nbrOfJoined) if env.now().value <= invite.until.value =>
+        GroupInvite(maxNbrOfPeople, nbrOfJoined, invite.until)
+
+  /** Only the one who can invite gets to know this. */
+  private def tellAboutGroup(state: State, leafId: LeafId): Vector[Effect] =
+    for
+      leaf   <- state.registry.leaves.get(leafId).toVector
+      (id, c) <- state.connections.toVector
+      if c.client.exists(client => leaf.canInvite(client.snallian))
+    yield Send(id, ToClient.GroupInviteChanged(leafId, groupInvite(state, leafId)))
 
   private def snallians(state: State, ids: Iterable[SnallianId]): Seq[Snallian] =
     ids.flatMap(state.registry.snallians.get).toSeq.sortBy(_.userId.value)
@@ -187,18 +209,20 @@ class Core(env: Env):
             invite <- openInvite(state, code).toRight(BadInvite)
             leaf   <- invite.inviteFor match
               case InviteFor.Person(_, _, Some(leaf)) => Right(leaf)
+              case InviteFor.Group(_, leaf, _)        => Right(leaf)
               case _                                  => Left(NotAllowed)
-          yield
-            val isNewHere = !state.registry.leaves.get(leaf).exists(_.canBeSeenBy(snallian))
-            val (joined, saved) = change(state, Change.MemberJoined(env.hash(code), leaf, snallian, env.now()))
-            val (next, marked) = readAll(joined, snallian, if isNewHere then Seq(leaf) else Seq.empty)
-            (next, saved ++ marked ++ tellAbout(next, leaf))
+          yield seen(state, snallian, leaf) match
+            case Right(known) => (state, Vector(Send(from, ToClient.LeafChanged(known)))) // already a member, so the link is not used up
+            case Left(_) =>
+              val (joined, saved) = change(state, Change.MemberJoined(env.hash(code), leaf, snallian, env.now()))
+              val (next, marked) = readAll(joined, snallian, Seq(leaf))
+              (next, saved ++ marked ++ tellAbout(next, leaf) ++ tellAboutGroup(next, leaf))
 
       case CreateLeaf(path, leafType) =>
         orFailed(state, from):
           for
             creator <- state.registry.snallians.get(snallian).toRight(NotAllowed)
-            _       <- check(Tree.mayCreate(creator.userId, path), NotAllowed)
+            _       <- check(Tree.mayCreate(state.registry.branchesOf(creator), path), NotAllowed)
             _       <- check(state.registry.leafAt(path).isEmpty, PathTaken)
             _       <- check(state.registry.nbrOfLeavesOwnedBy(snallian) < Protocol.MaxNbrOfOwnLeaves, NotAllowed)
           yield
@@ -213,6 +237,26 @@ class Core(env: Env):
             _    <- check(leaf.canInvite(snallian), NotAllowed)
             _    <- check(Validate.isNameOk(name), BadMessage)
           yield sendInvite(state, from, name, InviteFor.Person(name, invitedBy = Some(snallian), leaf = Some(leafId)))
+
+      case InviteGroup(leafId, maxNbrOfPeople) =>
+        orFailed(state, from):
+          for
+            leaf <- seen(state, snallian, leafId)
+            _    <- check(leaf.canInvite(snallian), NotAllowed)
+            _    <- check(maxNbrOfPeople >= 1 && maxNbrOfPeople <= Protocol.MaxNbrInGroup, BadMessage)
+          yield
+            val (closed, saved) = closeGroupInvite(state, leafId)
+            val (next, sent) = sendInvite(closed, from, leaf.path.text, InviteFor.Group(snallian, leafId, maxNbrOfPeople))
+            (next, saved ++ sent ++ tellAboutGroup(next, leafId))
+
+      case CloseGroupInvite(leafId) =>
+        orFailed(state, from):
+          for
+            leaf <- seen(state, snallian, leafId)
+            _    <- check(leaf.canInvite(snallian), NotAllowed)
+          yield
+            val (next, saved) = closeGroupInvite(state, leafId)
+            (next, saved ++ tellAboutGroup(next, leafId))
 
       // Not for anyone else, since the link gives access to everything that the Snallian can see.
       case InviteClient(ownerId) =>
@@ -249,6 +293,10 @@ class Core(env: Env):
       case ((s, effects), leaf) =>
         val (next, more) = moveBookmark(s, snallian, leaf, s.logs(leaf).lastNr)
         (next, effects ++ more)
+
+  private def closeGroupInvite(state: State, leaf: LeafId): Result = state.registry.groupInvite(leaf) match
+    case Some((codeHash, _)) => change(state, Change.InviteClosed(codeHash, env.now()))
+    case None                => (state, Vector.empty)
 
   private def sendInvite(state: State, from: ConnectionId, name: String, inviteFor: InviteFor): Result =
     val (next, saved, code) = invite(state, inviteFor)
@@ -295,6 +343,9 @@ class Core(env: Env):
     val code = InviteCode(env.newSecret())
     val (next, saved) = change(state, Change.InviteCreated(env.hash(code), inviteFor, env.now()))
     (next, saved, code)
+
+  /** The Snallian can then create leaves in this branch. */
+  def giveTopBranch(state: State, branch: Path, owner: SnallianId): Result = change(state, Change.TopBranchGiven(branch, owner, env.now()))
 
   /** A channel that belongs to snallo itself. */
   def createForEveryone(state: State, path: Path): Result =

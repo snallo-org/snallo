@@ -31,8 +31,9 @@ sbt "server/run invite-admin Alma"
 sbt "server/run run"
 ```
 
-The first command prints an invitation link for the first Snallian, who then invites others to a channel. The second starts the server at `localhost:8080`, where you open the link, and
+The first command prints an invitation link for the first Snallian, who then invites others to a channel, one at a time or with a link for a group. The second starts the server at `localhost:8080`, where you open the link, and
 stores everything in the directory `data`. For more, see `sbt "server/run help"`. The link works for 7 days.
+To give someone a top branch, such as `/friends`: `sbt "server/run give-branch friends alma"`.
 To try if it can send mail: `sbt "server/run try-mail alma@example.org"`, after setting `mail.*`.
 To change the settings, copy
 [snallo.conf.example](snallo.conf.example) to `snallo.conf`.

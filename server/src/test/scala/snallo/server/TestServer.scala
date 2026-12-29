@@ -36,6 +36,11 @@ class TestServer:
     val eventStore = EventStore.open(dir).orFail
     try config.inviteLink(Admin(StateStore(eventStore), RealEnv).inviteAdmin(name).orFail) finally eventStore.close()
 
+  /** The server must not be running. */
+  def giveBranch(name: String, userId: String): Unit =
+    val eventStore = EventStore.open(dir).orFail
+    try { Admin(StateStore(eventStore), RealEnv).giveBranch(name, userId).orFail; () } finally eventStore.close()
+
   def delete(): Unit =
     try stop() finally TestServer.deleteAll(dir)
 

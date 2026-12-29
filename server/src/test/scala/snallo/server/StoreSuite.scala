@@ -37,6 +37,9 @@ class StoreSuite extends munit.FunSuite:
     Change.SnallianJoined("h3", bo, Some(alma.id), Client(ClientId("d3"), bo.id, PublicKey("k3")), bosMe, None, at),
     Change.InviteCreated("h4", InviteFor.Person("Bo", Some(alma.id), Some(channel.id)), at),
     Change.MemberJoined("h4", channel.id, bo.id, at),
+    Change.InviteCreated("h5", InviteFor.Group(alma.id, channel.id, 40), at),
+    Change.InviteClosed("h5", at),
+    Change.TopBranchGiven(snallo.Path("friends"), alma.id, at),
   )
   private def entry(nr: Int) =
     Entry(EntryNr(nr), Event.Snalled(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))

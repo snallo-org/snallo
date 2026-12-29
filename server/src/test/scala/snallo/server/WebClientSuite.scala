@@ -140,6 +140,48 @@ class WebClientSuite extends BrowserSuite:
     phone.eval("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")
     for tab <- Seq(phone, computer) do tab.waitFor("document.title == 'snallo'")
 
+  browserTest("inviteGroup, topBranch: friends join a channel in a top branch with the same link, until it is closed"): f =>
+    import f.*
+    val (almasLink, bosLink) = (server.adminLink("Alma"), server.adminLink("Bo"))
+    server.start()
+    val alma = join(browser.newClient(1280, 800, languages = "sv-SE"), almasLink, connected = "Ansluten")
+    server.stop()
+    server.giveBranch("runtbord", "alma")
+    server.start()
+    alma.reload()
+    alma.waitForText("Ansluten")
+    alma.click(".place")
+    alma.waitFor("document.querySelectorAll('.create option').length == 2")
+    alma.eval("(s => { s.value = '/runtbord'; s.dispatchEvent(new Event('change', {bubbles: true})) })(document.querySelector('.create select'))")
+    alma.write(".create input", "alla")
+    alma.waitForText("/runtbord/alla")
+    alma.savePicture("new-channel-branch")
+    alma.click(".create button")
+    waitForPlace(alma, "/runtbord/alla")
+    alma.click(".group button")
+    alma.waitForText("Länk till en grupp")
+    alma.savePicture("group-link")
+    val link = takeLink(alma)
+    alma.waitForText("0 av 40 har gått med")
+
+    val cia = browser.newClient(390, 844, isPhone = true).open(link)
+    cia.waitForText("Alma invites you to /runtbord/alla")
+    cia.write(".join input[name=name]", "Cia")
+    cia.click(".front button.main")
+    waitForPlace(cia, "/runtbord/alla")
+    val bo = join(browser.newClient(390, 844, isPhone = true), bosLink, "Bo") // already a Snallian
+    bo.go(link)
+    bo.click(".box button.main")
+    waitForPlace(bo, "/runtbord/alla")
+    say(bo, "Gott nytt år!")
+    for tab <- Seq(alma, cia) do waitForTexts(tab, "Gott nytt år!")
+    alma.waitForText("2 av 40 har gått med")
+    alma.savePicture("group-wide")
+    alma.click(".group button")
+    alma.waitFor("!!document.querySelector('.group input')")
+    browser.newClient(390, 844).open(link).waitForText("This link cannot be used")
+    waitForTexts(cia, "Gott nytt år!")
+
   browserTest("openByPath, othersCannotSee, askForHelp: the path is an address, and shows only what one may see"): f =>
     import f.*
     val links = Seq("Alma", "Bo").map(server.adminLink)
