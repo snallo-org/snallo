@@ -70,6 +70,17 @@ object BrowserStore extends DeviceStore:
   def saveDraft(channel: ChannelId, text: String): Unit =
     if text.isEmpty then dom.window.localStorage.removeItem(draftKey(channel)) else store(draftKey(channel), text)
 
+  private val LanguageKey = "snallo.language"
+  /** Also used before we know if this web browser lets us store anything at all. */
+  def loadLanguage(): Option[Language] =
+    try Option(dom.window.localStorage.getItem(LanguageKey)).flatMap(Language.withCode)
+    catch case _: js.JavaScriptException => None
+  def saveLanguage(language: Option[Language]): Unit = language match
+    case Some(l) => store(LanguageKey, l.code)
+    case None =>
+      try dom.window.localStorage.removeItem(LanguageKey)
+      catch case _: js.JavaScriptException => ()
+
   /** If the storage is full, the text is only kept in memory, which is better than not being able to write. */
   private def store(key: String, text: String): Unit =
     try dom.window.localStorage.setItem(key, text)

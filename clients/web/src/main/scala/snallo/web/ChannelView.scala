@@ -7,8 +7,9 @@ import org.scalajs.dom
 import scala.scalajs.js
 
 /** The messages of a channel, and the box to write in. */
-class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input => Unit):
-  private val shownRows = state.map(Row.all(_, channel)).distinct
+class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Language, tell: Input => Unit):
+  private val texts = language.texts
+  private val shownRows = state.map(Row.all(_, channel, language)).distinct
   private val history = state.map(_.history(channel)).distinct
   private val draft = Var(BrowserStore.loadDraft(channel))
   private val nbrOfTooMany = draft.signal.map(_.trim.length - Protocol.MaxTextLength)
@@ -32,10 +33,10 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
     role := "log",
     tabIndex := 0,
     child.maybe <-- history.map(_.hasEarlier).distinct.map(Option.when(_)(
-      button(cls := "earlier", tpe := "button", Texts.Earlier, onClick --> (_ => tell(Input.ReadEarlier(channel))))
+      button(cls := "earlier", tpe := "button", texts.earlier, onClick --> (_ => tell(Input.ReadEarlier(channel))))
     )),
-    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(channel) && Row.all(s, channel).isEmpty).distinct
-      .map(Option.when(_)(p(cls := "empty muted", Texts.NoMessages))),
+    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(channel) && Row.all(s, channel, language).isEmpty).distinct
+      .map(Option.when(_)(p(cls := "empty muted", texts.noMessages))),
     children <-- shownRows.split(_.key)((_, first, row) => showRow(first, row)),
     onScroll --> (_ => if !isChanging then scrolled()),
   )
@@ -46,15 +47,15 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
     form(
       cls := "write",
       child.maybe <-- hasNewer.distinct.map(Option.when(_)(
-        button(cls := "newer main", tpe := "button", Texts.NewMessages, onClick --> (_ => scrollToBottom()))
+        button(cls := "newer main", tpe := "button", texts.newMessages, onClick --> (_ => scrollToBottom()))
       )),
       child.maybe <-- nbrOfTooMany.map(n => Option.when(n > 0)(n)).distinct.map(_.map: n =>
-        div(cls := "too-long", role := "status", Texts.tooLong(n))),
+        div(cls := "too-long", role := "status", texts.tooLong(n))),
       writeBox,
       button(
         cls := "main",
         tpe := "submit",
-        Texts.Send,
+        texts.send,
         disabled <-- draft.signal.combineWith(nbrOfTooMany).map((text, tooMany) => text.isBlank || tooMany > 0),
         // Otherwise the keyboard of a phone goes away for each message.
         onMouseDown.preventDefault --> (_ => ()),
@@ -94,8 +95,8 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
 
   private def writeBox = textArea(
     rows := 1,
-    placeholder := Texts.WriteMessage,
-    aria.label := Texts.WriteMessage,
+    placeholder := texts.writeMessage,
+    aria.label := texts.writeMessage,
     dir := "auto",
     controlled(value <-- draft, onInput.mapToValue --> draft),
     // Enter sends, except on a touch screen, where it is a new line and the button sends.
@@ -146,8 +147,8 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], tell: Input =>
         cls("refused") <-- isRefused,
         div(cls := "text", text),
         div(cls := "time", child.text <-- isRefused.combineWith(isOnline).map: (refused, online) =>
-          if refused then Texts.NotSent else if online then Texts.Sending else Texts.WaitsForConnection),
+          if refused then texts.notSent else if online then texts.sending else texts.waitsForConnection),
         child.maybe <-- isRefused.map(Option.when(_)(
-          button(tpe := "button", Texts.Remove, onClick --> (_ => tell(Input.Discard(outgoing.sendId))))
+          button(tpe := "button", texts.remove, onClick --> (_ => tell(Input.Discard(outgoing.sendId))))
         )),
       )

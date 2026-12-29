@@ -75,6 +75,7 @@ lazy val clientWeb = project
   .dependsOn(clientCore)
   .settings(
     name := "snallo-client-web",
-    libraryDependencies += "com.raquo" %%% "laminar" % "17.2.1",
+    libraryDependencies += "com.raquo"     %%% "laminar" % "17.2.1",
+    libraryDependencies += "org.scalameta" %%% "munit"   % "1.3.7" % Test,
     scalaJSUseMainModuleInitializer := true,
   )

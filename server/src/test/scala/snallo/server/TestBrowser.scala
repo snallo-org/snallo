@@ -58,15 +58,16 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
     result("result")
 
   /** A device of its own: it shares no storage with the others. */
-  def newDevice(width: Int, height: Int, isPhone: Boolean = false): Device =
-    new Device(command("Target.createBrowserContext")()("browserContextId").str, width, height, isPhone)
+  def newDevice(width: Int, height: Int, isPhone: Boolean = false, languages: String = "en-GB,en"): Device =
+    new Device(command("Target.createBrowserContext")()("browserContextId").str, width, height, isPhone, languages)
 
-  class Device(context: String, width: Int, height: Int, isPhone: Boolean):
+  class Device(context: String, width: Int, height: Int, isPhone: Boolean, languages: String):
     def open(url: String): Tab =
       val target = command("Target.createTarget")("url" -> "about:blank", "browserContextId" -> context)("targetId").str
       val session = command("Target.attachToTarget")("targetId" -> target, "flatten" -> true)("sessionId").str
       val tab = Tab(session)
       for domain <- Seq("Page", "Runtime", "Log", "Network") do tab.command(s"$domain.enable")()
+      tab.command("Network.setUserAgentOverride")("userAgent" -> tab.eval("navigator.userAgent"), "acceptLanguage" -> languages)
       tab.resize(width, height, isPhone)
       tab.go(url)
       tab

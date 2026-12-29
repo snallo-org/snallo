@@ -16,7 +16,12 @@ object Main:
 
     val place = dom.document.getElementById("app")
     place.textContent = ""
-    render(place, View(state.signal, client.receive).element)
+    render(place, div(
+      height := "100%",
+      child <-- Settings.language.map(View(state.signal, _, client.receive).element),
+      child.maybe <-- Settings.dialog,
+      Settings.language --> (l => dom.document.documentElement.setAttribute("lang", l.code)),
+    ))
 
     def wakeUp(): Unit = client.receive(Input.WokeUp)
     dom.document.addEventListener("visibilitychange", _ => if dom.document.visibilityState == dom.VisibilityState.visible then wakeUp())

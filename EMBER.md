@@ -21,15 +21,19 @@ someone has committed since; read `git log` too.
 - Limits for strangers are in place: invitations work for 7 days, and there is a limit for connections and for failed
   attempts from each address. See PROTOCOL.md and `snallo.conf.example`.
 - There is a `Containerfile`, see README.md.
+- After that: English and Swedish, and a gear at the top right with settings, where the user chooses language. Built and tested
+  in Chrome on 2026-12-29, but not deployed. The founder has not looked at the Swedish texts yet.
 - Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers use it. How it is deployed is not in
   this repo.
 
 ## Next
 
-1. Collect what the first testers think, and decide with the founder what to change.
-2. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
+1. The founder has ideas about the terms we use, which will also change the code. Talk about them before other changes.
+2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
+3. Collect what the first testers think, and decide with the founder what to change.
+4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
    the web client), and is the key still there after some days?
-3. The founder goes through the draft of the requirements in snallo-reqt. After that: beta, see `ROADMAP.md`.
+5. The founder goes through the draft of the requirements in snallo-reqt. After that: beta, see `ROADMAP.md`.
 
 ## Good to know for the client
 
@@ -45,7 +49,6 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
-- The language of the web client. All texts are in English, in `Texts.scala`.
 - Dialogs in the web client do not keep the keyboard focus inside.
 - Withdrawing a device that has been lost or stolen.
 - A limit for the number of connections in total. There is one for each address.
