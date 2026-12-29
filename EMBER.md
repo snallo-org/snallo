@@ -25,7 +25,7 @@ someone has committed since; read `git log` too.
 - The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
   arrived in the inbox at two other providers.
 - A Snallian can give a mail address in the settings, which is not required, and get a link by mail after having lost all clients. See "Mail
-  address" in PROTOCOL.md. The other clients are told when one is added. Tested with a mail server of our own, **not deployed**, and not yet tried with
+  address" in PROTOCOL.md. The other clients are told when one is added. Deployed 2026-12-29, and not yet tried with
   real mail from the web client. Without `mail.*` in the settings it is hidden.
 - The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
 - The first part of the Snallo Tree is built: a new Snallian chooses a name and a userid and
@@ -35,15 +35,13 @@ someone has committed since; read `git log` too.
   `give-branch`, `move-branch`, `take-branch` and `list-branches` are for top branches, such as `/friends`. 
 - Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
-- **Version 31aec7c runs at `app.snallo.org` since 2026-12-29**, with all of the above. It started with an empty data directory, since it cannot
-  read data from 17c1d65. From now on there is real data, so what is stored has to be readable by the next version.
+- **Version 90faa42 runs at `app.snallo.org` since 2026-12-29**, with all of the above. There is real data since that evening, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
 ## Next
 
 1. The founder wants to invite a group of friends on 2026-12-30. What is needed
-   is deployed. The mail to them remains. The founder decides if the mail address is deployed before that: the password for the mail provider then has
-   to be put on the server, by the founder. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
+   is deployed. The mail to them remains. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
    roles that an owner gives names to (`namedRoles`). After that: accounts for people without an invitation, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`.
