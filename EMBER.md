@@ -1,6 +1,6 @@
 # EMBER: cold start for snallo
 
-Written 2026-12-23, in the evening. State and pointers; the facts are in the files pointed to.
+Written 2026-12-29. State and pointers; the facts are in the files pointed to.
 
 **Freshness check:** the subject of the HEAD commit should start with `ember:` (`git log -1 --format=%s`). If not,
 someone has committed since; read `git log` too.
@@ -8,7 +8,7 @@ someone has committed since; read `git log` too.
 ## Read
 
 1. [AGENTS.md](AGENTS.md): rules, arrangement of the code, and pitfalls. The rules about errors as values and about safe
-   mode are recent decisions by the founder.
+   mode are decisions by the founder.
 2. [PROTOCOL.md](PROTOCOL.md), then `Protocol.scala` and `model.scala` in `common/src/main/scala/snallo/`.
 3. In `server/src/main/scala/snallo/server/`: `Core.scala` (all rules), then `SnalloServer.scala` (network, threads, state).
 4. In [snallo-reqt](https://github.com/snallo-org/snallo-reqt), under `prd/`: `ROADMAP.md` for what alpha is, and
@@ -16,18 +16,20 @@ someone has committed since; read `git log` too.
 
 ## State
 
-- `common/` and `server/` are built and have been reviewed by the founder. After that review: settings in `snallo.conf`,
-  `AcceptInvite` can be sent again, the server hands out the web client, and fixes after a review by two agents.
-- `clients/core/` and `clients/web/` are built, tested in Chrome on localhost, and reviewed by an agent. All findings of both
-  reviews are fixed. The founder has not seen the client yet.
-- Nothing is deployed. Nothing has been tried on a real phone.
+- Alpha is built: `common/`, `server/`, `clients/core/` and `clients/web/`. The founder has reviewed `common/` and `server/`,
+  and has tried the web client on localhost, where everything worked. The findings of the agents' reviews are fixed.
+- Limits for strangers are in place: invitations work for 7 days, and there is a limit for connections and for failed
+  attempts from each address. See PROTOCOL.md and `snallo.conf.example`.
+- There is a `Containerfile`, see README.md.
+- Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers use it. How it is deployed is not in
+  this repo.
 
 ## Next
 
-1. The founder tries the web client, see README.md.
+1. Collect what the first testers think, and decide with the founder what to change.
 2. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
-   the web client), and is the key still there after some days? It needs HTTPS, so after deployment.
-3. A `Containerfile`, and then deployment, together with the founder.
+   the web client), and is the key still there after some days?
+3. The founder goes through the draft of the requirements in snallo-reqt. After that: beta, see `ROADMAP.md`.
 
 ## Good to know for the client
 
@@ -38,7 +40,8 @@ someone has committed since; read `git log` too.
 - A device that comes back asks with `ReadAfter` from the last number it has, until it has reached `lastNr`.
 - The newest Laminar on Maven was a milestone (18.0.0-M5) on 2026-12-23. We use the newest stable version.
 - `main.js` is 330 kB zipped. The Closure compiler makes it 190 kB, but Scala.js is about to drop the support for it.
-- On an iPhone, a page on the home screen may have a storage of its own, and then it needs an invitation of its own.
+- On an iPhone, a page on the home screen may have a storage of its own, or open in another browser. Then it needs a link
+  of its own, from Add device.
 
 ## Not decided or not done
 
@@ -48,4 +51,5 @@ someone has committed since; read `git log` too.
 - A limit for the number of connections in total. There is one for each address.
 - Protection against accidental renaming in `Change`, which is stored on disk.
 - `Json.scala` is not in safe mode: the macro of uPickle 4.4.3 throws a `MatchError` there (`macros.scala:480`).
+- The licenses of the libraries should be handed out together with the program and `main.js`.
 - Characters and emojis: see `req/open` in snallo-reqt.
