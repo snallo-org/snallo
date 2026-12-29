@@ -56,5 +56,7 @@ Instructions for agents, whichever model they run. Cold start: read [EMBER.md](E
 - Jetty does not throw when a closed connection is used. The callback is told instead.
 - Jetty: a listener has to ask for each message with `demand`. We do that after a message is handled, so a client cannot
   fill the queue.
+- `Mailer` waits for the mail server, up to 20 seconds for each answer. Never call it in the owner thread. What it returns can
+  contain a mail address, so it must not go to the log. The tests have a mail server of their own, and never send real mail.
 - When searching and replacing, use `git grep`, so that `target/` is left alone.
 - A JVM that is stopped with SIGTERM exits with 143. That is a normal stop.

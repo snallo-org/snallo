@@ -11,6 +11,7 @@ import java.nio.file.{Files, InvalidPathException, Path}
   * @param dataDir the directory where everything is stored
   * @param isBehindProxy true if everyone comes through a proxy, which tells where they come from in X-Forwarded-For. Then
   *                      nobody else may be able to reach the port, since they could say that they are anyone.
+  * @param mail    how to send mail. Without a mail server snallo works, but cannot send any.
   */
 case class Config(
   url: String = "http://localhost:8080",
@@ -18,6 +19,7 @@ case class Config(
   port: Int = 8080,
   dataDir: Path = Path.of("data"),
   isBehindProxy: Boolean = false,
+  mail: MailSettings = MailSettings(),
 ):
 
   /** Web pages from other places than this may not connect. Written as web browsers do: in small letters, and without the
@@ -31,6 +33,12 @@ case class Config(
 
   /** What is after # is not sent to the server when the page is loaded, so the code does not end up in log files. */
   def inviteLink(code: snallo.InviteCode): String = s"$origin/#invite=${code.value}"
+
+/** @param address      the account at the mail server, which is also the sender
+  * @param passwordFile only contains the password, so that the other settings can be shown to anyone
+  */
+case class MailSettings(host: String = "", port: Int = 465, address: String = "", passwordFile: Option[Path] = None):
+  def isOn: Boolean = host.nonEmpty
 
 object Config:
   val DefaultFile: Path = Path.of("snallo.conf")
@@ -59,6 +67,8 @@ object Config:
           case _                            => Left(s"expected group.name=value, but found: $line")
         changed.left.map(problem => s"line $nr: $problem")
     .map((config, _) => config)
+    .filterOrElse(c => !c.mail.isOn || c.mail.address.nonEmpty && c.mail.passwordFile.isDefined,
+      "mail.host also needs mail.address and mail.passwordFile")
 
   private def set(config: Config, name: String, value: String): Either[String, Config] = name match
     case "server.url" =>
@@ -67,13 +77,23 @@ object Config:
     case "server.host" =>
       Either.cond(value.nonEmpty, config.copy(host = value), s"$name is empty")
     case "server.port" =>
-      value.toIntOption.filter(p => p >= 0 && p <= 65535).map(p => config.copy(port = p))
-        .toRight(s"$name is not a number from 0 to 65535: $value")
+      port(name, value).map(p => config.copy(port = p))
     case "server.dataDir" =>
       path(value).map(p => config.copy(dataDir = p)).toRight(s"$name is not a directory name: $value")
     case "server.isBehindProxy" =>
       value.toBooleanOption.map(b => config.copy(isBehindProxy = b)).toRight(s"$name is not true or false: $value")
+    case "mail.host" => Right(config.copy(mail = config.mail.copy(host = value)))
+    case "mail.port" => port(name, value).map(p => config.copy(mail = config.mail.copy(port = p)))
+    case "mail.address" =>
+      Either.cond(value.isEmpty || Mailer.isAddress(value), config.copy(mail = config.mail.copy(address = value)),
+        s"$name is not a mail address: $value")
+    case "mail.passwordFile" =>
+      if value.isEmpty then Right(config.copy(mail = config.mail.copy(passwordFile = None)))
+      else path(value).map(p => config.copy(mail = config.mail.copy(passwordFile = Some(p)))).toRight(s"$name is not a file name: $value")
     case _ => Left(s"unknown setting: $name")
+
+  private def port(name: String, value: String): Either[String, Int] =
+    value.toIntOption.filter(p => p >= 0 && p <= 65535).toRight(s"$name is not a number from 0 to 65535: $value")
 
   private def read(path: Path): Either[String, String] =
     try Right(Files.readString(path, StandardCharsets.UTF_8))

@@ -11,12 +11,20 @@ class ConfigSuite extends munit.FunSuite:
   test("safeConfiguration: the example file has all settings, with their default values"):
     val example = Files.readString(Seq("snallo.conf.example", "../snallo.conf.example").map(Path.of(_)).find(Files.exists(_)).get)
     assertEquals(Config.parse(example), Right(Config()))
-    val names = example.linesIterator.filter(_.startsWith("server.")).map(_.takeWhile(_ != '=')).toSet
-    assertEquals(names, Set("server.url", "server.host", "server.port", "server.dataDir", "server.isBehindProxy"))
+    val names = example.linesIterator.filter(_.matches("(server|mail)\\..*")).map(_.takeWhile(_ != '=')).toSet
+    assertEquals(names, Set("server.url", "server.host", "server.port", "server.dataDir", "server.isBehindProxy",
+      "mail.host", "mail.port", "mail.address", "mail.passwordFile"))
 
   test("configureServer: all settings can be changed"):
     val text = "server.url = https://app.example.org\r\nserver.host=0.0.0.0\r\nserver.port=9000\r\nserver.dataDir=/srv/a=b\nserver.isBehindProxy=true"
     assertEquals(Config.parse(text), Right(Config("https://app.example.org", "0.0.0.0", 9000, Path.of("/srv/a=b"), isBehindProxy = true)))
+
+  test("configureServer: mail needs a server, an account and a file with the password"):
+    val text = "mail.host=smtp.example.org\nmail.port=4650\nmail.address=snallo@example.org\nmail.passwordFile=/etc/secret"
+    assertEquals(Config.parse(text).map(_.mail),
+      Right(MailSettings("smtp.example.org", 4650, "snallo@example.org", Some(Path.of("/etc/secret")))))
+    assertEquals(Config.parse("mail.host=smtp.example.org"), Left("mail.host also needs mail.address and mail.passwordFile"))
+    assertEquals(Config.parse("mail.address=snallo"), Left("line 1: mail.address is not a mail address: snallo"))
 
   test("wrongSetting: the message says which setting is wrong, and where"):
     for (text, expected) <- Seq(

@@ -23,12 +23,16 @@ someone has committed since; read `git log` too.
 - There is a `Containerfile`, see README.md.
 - After that: English and Swedish, and a gear at the top right with settings, where the user chooses language. Built and tested
   in Chrome on 2026-12-29, but not deployed. The founder has not looked at the Swedish texts yet.
+- The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
+  arrived at two other providers. Nothing in snallo uses it yet. It is meant for confirming accounts, without passwords.
 - Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers use it. How it is deployed is not in
   this repo.
 
 ## Next
 
-1. The founder has ideas about the terms we use, which will also change the code. Talk about them before other changes.
+1. New terms, in the table at [snallo.org](https://snallo.org/#words). The code still has the old ones: `Device` becomes `Client`,
+   `Member` is split into `Snallian` (has an account) and `Member` (of a channel), and a message becomes a `Snall`. The data of
+   alpha may be thrown away. After that: channels with owners, and then accounts.
 2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
 3. Collect what the first testers think, and decide with the founder what to change.
 4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of

@@ -9,8 +9,9 @@ object Main:
       |  run                    start the server
       |  invite-admin <name>    print an invitation link for an admin
       |  invite-device <name>   print an invitation link for a new device of a member
+      |  try-mail <address>     send a test mail, also while the server is running
       |
-      |Stop the server before using the other commands. Settings are read from the given file, or from snallo.conf in the
+      |Stop the server before using the commands that print a link. Settings are read from the given file, or from snallo.conf in the
       |current directory if there is one. All settings and their default values are in snallo.conf.example.""".stripMargin
 
   def main(args: Array[String]): Unit =
@@ -35,10 +36,18 @@ object Main:
       case Seq("run")                 => withStore((config, store) => run(config, store))
       case Seq("invite-admin", name)  => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteAdmin(name)))
       case Seq("invite-device", name) => withStore((config, store) => printLink(config, Admin(store, RealEnv).inviteDevice(name)))
+      case Seq("try-mail", address)   => tryMail(configFile, address)
       case _                          => Left(usage)
 
   private def printLink(config: Config, code: Either[String, snallo.InviteCode]): Either[String, Unit] =
     code.map(c => println(s"This link works once:\n${config.inviteLink(c)}"))
+
+  private def tryMail(configFile: Option[java.nio.file.Path], address: String): Either[String, Unit] =
+    for
+      config <- Config.load(configFile)
+      mailer <- Mailer.open(config.mail)
+      _      <- mailer.send(address, "Test från snallo", "Hej!\n\nsnallo can send mail. These letters should look right: å ä ö 😀\n")
+    yield println(s"The mail server has accepted a mail to $address. See if it arrives, and if it ends up as spam.")
 
   /** Returns when the process is asked to stop. */
   private def run(config: Config, store: StateStore): Either[String, Unit] =
