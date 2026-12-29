@@ -28,7 +28,8 @@ someone has committed since; read `git log` too.
 - The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
 - The first part of the Snallo Tree is built and tested in Chrome, but not deployed: a new Snallian chooses a name and a userid and
   gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
-  See "The Snallo Tree" and "New to snallo" in PROTOCOL.md. The founder has not tried it yet.
+  See "The Snallo Tree" and "New to snallo" in PROTOCOL.md. The founder is trying it on localhost.
+- A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
 - **This version cannot read data from 17c1d65**: it has to start with an empty data directory and new invitations, which the
   founder has approved. A web browser that has used the old version can join again.
 - Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers have tried it. How it is deployed is not in
@@ -36,7 +37,8 @@ someone has committed since; read `git log` too.
 
 ## Next
 
-1. The founder tries the first part of the tree on localhost. Then the second part: `/open/userid/snalls`, which all Snallians can read
+1. The founder wants to invite a group of friends on 2026-12-30. That needs a way to invite many at once, a top branch for the group
+   (`topBranch` in snallo-reqt), and a deploy, which the founder decides about. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
    roles that an owner gives names to (`namedRoles`). After that: accounts, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
@@ -59,7 +61,8 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
-- Nothing shows that there are new snalls in another leaf than the one that is shown.
+- Notifications when snallo is not open, and marking a snall as unread.
+- The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
 - A channel cannot be renamed, moved or deleted, and a member cannot leave or be removed.
 - A visual language, and a better logo and icon.
 - Dialogs in the web client do not keep the keyboard focus inside.
