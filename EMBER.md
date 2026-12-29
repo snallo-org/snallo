@@ -37,6 +37,7 @@ someone has committed since; read `git log` too.
   `give-branch`, `move-branch`, `take-branch` and `list-branches` are for top branches, such as `/friends`. 
 - Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
+- When joining, it says that the idea is to use real names. Decided by the founder on 2026-12-29, and not deployed yet.
 - **Version 6e40118 runs at `app.snallo.org` since 2026-12-29**, with all of the above. There is real data since that evening, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
