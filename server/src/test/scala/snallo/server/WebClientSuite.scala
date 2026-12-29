@@ -133,6 +133,12 @@ class WebClientSuite extends BrowserSuite:
     phone.waitFor("document.title == '(1) snallo'")
     phone.click(".show-members")
     phone.waitFor("document.title == 'snallo'")
+    phone.eval("document.hasFocus = () => false") // the user is doing something in another window
+    say(alma, "fyra")
+    phone.waitFor("document.title == '(1) snallo'")
+    computer.waitFor("!!document.querySelector('.place .dot')")
+    phone.eval("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")
+    for tab <- Seq(phone, computer) do tab.waitFor("document.title == 'snallo'")
 
   browserTest("openByPath, othersCannotSee, askForHelp: the path is an address, and shows only what one may see"): f =>
     import f.*

@@ -62,7 +62,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
       ),
       onSubmit.preventDefault --> (_ => send()),
     ),
-    documentEvents(_ => eventProp[dom.Event]("visibilitychange")) --> (_ => tellSeen()),
+    windowEvents(_ => eventProp[dom.Event]("focus")) --> (_ => tellSeen()),
     onMountCallback: context =>
       import context.owner
       history.foreach: h =>
@@ -96,9 +96,9 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
       lastNr.foreach(nr => lastSeen.set(nr.value))
       tellSeen()
 
-  /** What comes while the page is in the background, or behind the list of members on a phone, is still unread. */
+  /** What comes while the user is doing something in another window, or looks at the list of members on a phone, is still unread. */
   private def tellSeen(): Unit =
-    val isShown = dom.document.visibilityState == dom.VisibilityState.visible && log.ref.clientHeight > 0
+    val isShown = dom.document.hasFocus() && log.ref.clientHeight > 0
     if isShown && isAtBottom.now() then lastNr.foreach(nr => tell(Input.Seen(leaf, nr)))
 
   private def writeBox = textArea(

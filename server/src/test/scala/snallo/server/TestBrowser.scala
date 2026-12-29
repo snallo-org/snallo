@@ -68,6 +68,7 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
       val tab = Tab(session)
       for domain <- Seq("Page", "Runtime", "Log", "Network") do tab.command(s"$domain.enable")()
       tab.command("Network.setUserAgentOverride")("userAgent" -> tab.eval("navigator.userAgent"), "acceptLanguage" -> languages)
+      tab.command("Emulation.setFocusEmulationEnabled")("enabled" -> true) // each client has a user of its own
       tab.resize(width, height, isPhone)
       tab.go(url)
       tab

@@ -198,7 +198,7 @@ class SnalloServer(
       while input != Input.Stop do
         handleOrDisconnect(input)
         input = inputs.takeOrWait()
-    catch case e: Throwable => onFatal(e) // could not save, or something is wrong with the JVM, such as no memory left
+    catch case e => onFatal(e) // everything: could not save, or something is wrong with the JVM, such as no memory left
     finally stopped.setTrue()
 
   private def isFailedSignIn(message: ToClient): Boolean = message match
@@ -231,7 +231,8 @@ object SnalloServer:
     tick: Duration = Duration.ofSeconds(25),
     idle: Duration = Duration.ofSeconds(75),
     signIn: Duration = Duration.ofSeconds(60),
-    connectionsPerPlace: Int = 20,
-    failuresPerPlace: Int = 10,
+    // A group of friends on the same wifi can have one address together.
+    connectionsPerPlace: Int = 100,
+    failuresPerPlace: Int = 30,
     failurePeriod: Duration = Duration.ofMinutes(1),
   )

@@ -1,6 +1,6 @@
 ThisBuild / organization := "org.snallo"
 ThisBuild / version      := "0.1.0-SNAPSHOT"
-ThisBuild / scalaVersion := "3.9.0"
+ThisBuild / scalaVersion := "3.10.1"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all")
 
 lazy val stage = taskKey[File]("Gathers all that is needed to run the server in one directory")

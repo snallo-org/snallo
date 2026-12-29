@@ -106,12 +106,12 @@ an `id` that never changes, and a **path** that says where it is and who can see
 | Leaves that one Snallian owns | 100 |
 | `sendId` | 64 UTF-16 units |
 | Age of an invitation | 7 days |
-| Connections from one address at the same time | 20 |
-| Failed attempts to sign in from one address | 10 in a minute |
+| Connections from one address at the same time | 100 |
+| Failed attempts to sign in from one address | 30 in a minute |
 | Entries in one answer | 200 |
 | A whole message to the server | 32 KiB, and 20 levels of nested JSON |
 
-An address that has reached one of the limits for addresses gets the HTTP status 429 when it tries to connect. After the tenth
+An address that has reached one of the limits for addresses gets the HTTP status 429 when it tries to connect. After the last
 failed attempt the connection is also closed. All IPv6 addresses with the same first 64 bits count as one address.
 
 A message to the server that is larger than 32 KiB is not answered: the connection is closed. The connection is also closed
@@ -174,7 +174,7 @@ If a client is unsure whether a snall was sent, it sends it again with the same 
 ## Unread
 
 The server keeps a **bookmark** for each Snallian and leaf: the number of the last entry that the Snallian has read. What has a
-higher number is unread. A client sends `MarkRead` when it has shown an entry to the user, and the server tells all clients of the
+higher number is unread. A client sends `MarkRead` when it has shown an entry in a window that the user is using, and the server tells all clients of the
 same Snallian with `MarkedRead`. Others are never told how far someone has read.
 
 - A bookmark only moves forward. A lower number is answered with where the bookmark is.
