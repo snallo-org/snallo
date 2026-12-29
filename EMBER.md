@@ -25,18 +25,20 @@ someone has committed since; read `git log` too.
   in Chrome on 2026-12-29, but not deployed. The founder has not looked at the Swedish texts yet.
 - The server can send mail (`Mailer.scala`, settings `mail.*`, command `try-mail`). Tried on 2026-12-29 with a real mail provider: it
   arrived in the inbox at two other providers. Nothing in snallo uses it yet. It is meant for confirming accounts, without passwords.
-- The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md. This
-  changed the protocol (version 2) and what is stored. **This version cannot read data from 17c1d65**: it has to start with an
-  empty data directory and new invitations, which the founder has approved. A web browser that has used the old version can join again.
+- The code uses the words in the table at [snallo.org](https://snallo.org/#words) since 2026-12-29, see "Words" in AGENTS.md.
+- The first part of the Snallo Tree is built and tested in Chrome, but not deployed: a new Snallian chooses a name and a userid and
+  gets `/snallian/userid/me` for notes, creates private channels and invites to them, and everyone can ask in `/snallo/help`.
+  See "The Snallo Tree" and "New to snallo" in PROTOCOL.md. The founder has not tried it yet.
+- **This version cannot read data from 17c1d65**: it has to start with an empty data directory and new invitations, which the
+  founder has approved. A web browser that has used the old version can join again.
 - Version 17c1d65 runs at `app.snallo.org` since 2026-12-23, and the first testers have tried it. How it is deployed is not in
   this repo.
 
 ## Next
 
-1. Channels, see `channelOwner`, `channelKinds` and `namedRoles` in snallo-reqt: a Snallian creates a channel and owns it, a channel is
-   Open or Private, and an invitation belongs to a channel. `Member` then comes back as what ties a Snallian to a channel.
-   The tree (`Branch`, `Leaf`, `LeafType`, with `Channel` as the first type) is built at the same time. After that: accounts,
-   confirmed with a code by mail and without passwords.
+1. The founder tries the first part of the tree on localhost. Then the second part: `/open/userid/snalls`, which all Snallians can read
+   and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
+   roles that an owner gives names to (`namedRoles`). After that: accounts, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`, and then decides when to deploy.
 3. Collect what the first testers think, and decide with the founder what to change.
 4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
@@ -57,6 +59,9 @@ someone has committed since; read `git log` too.
 
 ## Not decided or not done
 
+- Nothing shows that there are new snalls in another leaf than the one that is shown.
+- A channel cannot be renamed, moved or deleted, and a member cannot leave or be removed.
+- A visual language, and a better logo and icon.
 - Dialogs in the web client do not keep the keyboard focus inside.
 - Withdrawing a client that has been lost or stolen.
 - A limit for the number of connections in total. There is one for each address.
