@@ -39,7 +39,7 @@ class SnalloServer(
     case Tick
     case Stop
 
-  private class Client(val session: Session, val place: Visitors.Place):
+  private class ConnectedClient(val session: Session, val place: Visitors.Place):
     val openedAt: Long = System.nanoTime()
     var heardAt: Long = openedAt
 
@@ -122,7 +122,7 @@ class SnalloServer(
   /** The only place where the state changes. */
   private def ownState(): Unit =
     val core = Core(env)
-    val clients = mutable.Map.empty[ConnectionId, Client]
+    val clients = mutable.Map.empty[ConnectionId, ConnectedClient]
     var state = initial
 
     def save(effect: Effect): Unit =
@@ -140,7 +140,7 @@ class SnalloServer(
     def tick(): Unit =
       visitors.tidy()
       for (id, client) <- clients do
-        val isSignedIn = state.connections.get(id).exists(_.device.isDefined)
+        val isSignedIn = state.connections.get(id).exists(_.client.isDefined)
         val now = System.nanoTime()
         val isTooLate = !isSignedIn && now - client.openedAt > limits.signIn.toNanos
         val isGone = now - client.heardAt > limits.idle.toNanos
@@ -151,7 +151,7 @@ class SnalloServer(
     def handle(input: Input): Unit = input match
       case Input.Opened(id, session, place) =>
         session.setMaxOutgoingFrames(MaxWaitingMessages)
-        clients(id) = Client(session, place)
+        clients(id) = ConnectedClient(session, place)
         state = core.opened(state, id)
         session.demand()
       case Input.Received(id, json) =>
@@ -201,7 +201,7 @@ class SnalloServer(
     finally stopped.setTrue()
 
   private def isFailedSignIn(message: ToClient): Boolean = message match
-    case ToClient.Failed(Reason.BadInvite | Reason.UnknownDevice | Reason.BadSignature, _) => true
+    case ToClient.Failed(Reason.BadInvite | Reason.UnknownClient | Reason.BadSignature, _) => true
     case _                                                                                 => false
 
   // Jetty does not throw exceptions when a connection turns out to be closed. It tells the callback instead.

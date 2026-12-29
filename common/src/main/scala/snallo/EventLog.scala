@@ -28,8 +28,8 @@ case class EventLog(entries: Vector[Entry] = Vector.empty):
 
   private def limited(maxNbrOfItems: Int): Int = maxNbrOfItems.max(0).min(Protocol.MaxNbrOfItems)
 
-  /** The entry where this member already has posted with this `sendId`, if any. */
-  def findPosted(by: MemberId, sendId: SendId): Option[Entry] =
+  /** The entry where this Snallian already has sent a snall with this `sendId`, if any. */
+  def findSnall(by: SnallianId, sendId: SendId): Option[Entry] =
     entries.reverseIterator.find: entry =>
       entry.event match
-        case Event.Posted(b, _, s, _) => b == by && s == sendId
+        case Event.Snalled(b, _, s, _) => b == by && s == sendId

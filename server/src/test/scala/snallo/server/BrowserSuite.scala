@@ -9,8 +9,8 @@ abstract class BrowserSuite extends munit.FunSuite:
   override val munitTimeout = Duration(90, TimeUnit.SECONDS)
 
   protected class Setup(val server: TestServer, val browser: TestBrowser):
-    def join(device: browser.Device, link: String, connected: String = "Connected"): browser.Tab =
-      val tab = device.open(link)
+    def join(client: browser.Client, link: String, connected: String = "Connected"): browser.Tab =
+      val tab = client.open(link)
       tab.click(".front button.main")
       tab.waitForText(connected)
       tab
@@ -33,7 +33,7 @@ abstract class BrowserSuite extends munit.FunSuite:
       tab.click(".write button[type=submit]")
 
     def texts(tab: browser.Tab): Seq[String] =
-      tab.eval("[...document.querySelectorAll('.message:not(.waiting) .text')].map(e => e.textContent)").arr.map(_.str).toSeq
+      tab.eval("[...document.querySelectorAll('.snall:not(.waiting) .text')].map(e => e.textContent)").arr.map(_.str).toSeq
 
     def waitForTexts(tab: browser.Tab, expected: String*): Unit =
       try TestBrowser.waitUntil(expected.toString)(texts(tab) == expected)

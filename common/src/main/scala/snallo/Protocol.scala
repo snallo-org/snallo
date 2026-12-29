@@ -4,7 +4,7 @@ import language.experimental.safe
 
 object Protocol:
   /** Increased when a change would stop older clients or servers from working. */
-  val Version = 1
+  val Version = 2
 
   val MaxTextLength = 4000
   val MaxNameLength = 40
@@ -16,17 +16,17 @@ object Protocol:
   /** An invitation can be used for this long. */
   val InviteDays = 7
 
-  /** What a device signs. The prefix makes the signature useless for anything else than signing in to snallo. */
+  /** What a client signs. The prefix makes the signature useless for anything else than signing in to snallo. */
   def textToSign(challenge: Challenge): String = s"snallo-1:${challenge.value}"
 
 /** From a client to the server. */
 enum ToServer:
   case Hello(version: Int)
   case AcceptInvite(code: InviteCode, key: PublicKey, signature: Signature)
-  case SignIn(device: DeviceId, signature: Signature)
+  case SignIn(client: ClientId, signature: Signature)
   case Invite(name: String)
-  case InviteDevice(member: MemberId)
-  case Post(channel: ChannelId, sendId: SendId, content: Content)
+  case InviteClient(snallian: SnallianId)
+  case Snall(channel: ChannelId, sendId: SendId, content: Content)
   case ReadLatest(channel: ChannelId, maxNbrOfItems: Int)
   case ReadAfter(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)
   case ReadBefore(channel: ChannelId, nr: EntryNr, maxNbrOfItems: Int)
@@ -34,11 +34,11 @@ enum ToServer:
 /** From the server to a client. */
 enum ToClient:
   case Welcome(version: Int, challenge: Challenge)
-  case SignedIn(member: MemberId, device: DeviceId, members: Seq[Member], channels: Seq[Channel])
-  case MemberJoined(member: Member)
+  case SignedIn(snallian: SnallianId, client: ClientId, snallians: Seq[Snallian], channels: Seq[Channel])
+  case SnallianJoined(snallian: Snallian)
   case Invited(name: String, code: InviteCode)
   case Entries(channel: ChannelId, entries: Seq[Entry], lastNr: EntryNr)
   case Failed(reason: Reason, sendId: Option[SendId])
 
 enum Reason:
-  case WrongVersion, BadInvite, UnknownDevice, BadSignature, NotSignedIn, NotAllowed, UnknownChannel, BadMessage
+  case WrongVersion, BadInvite, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownChannel, BadMessage

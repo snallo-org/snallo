@@ -57,11 +57,11 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
     result.get("error").foreach(e => fail(s"$method: $e"))
     result("result")
 
-  /** A device of its own: it shares no storage with the others. */
-  def newDevice(width: Int, height: Int, isPhone: Boolean = false, languages: String = "en-GB,en"): Device =
-    new Device(command("Target.createBrowserContext")()("browserContextId").str, width, height, isPhone, languages)
+  /** A client of its own: it shares no storage with the others. */
+  def newClient(width: Int, height: Int, isPhone: Boolean = false, languages: String = "en-GB,en"): Client =
+    new Client(command("Target.createBrowserContext")()("browserContextId").str, width, height, isPhone, languages)
 
-  class Device(context: String, width: Int, height: Int, isPhone: Boolean, languages: String):
+  class Client(context: String, width: Int, height: Int, isPhone: Boolean, languages: String):
     def open(url: String): Tab =
       val target = command("Target.createTarget")("url" -> "about:blank", "browserContextId" -> context)("targetId").str
       val session = command("Target.attachToTarget")("targetId" -> target, "flatten" -> true)("sessionId").str

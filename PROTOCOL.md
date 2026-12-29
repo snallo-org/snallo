@@ -1,6 +1,6 @@
 # snallo protocol
 
-**Status: version 1, first draft (2026-12-23).** It may change without a new version number until alpha is released. The messages are defined in
+**Status: version 2 (2026-12-29).** It may change without a new version number until alpha is released. The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
 [`model.scala`](common/src/main/scala/snallo/model.scala).
 
@@ -19,22 +19,22 @@ This is how a snallo client talks to the server. The requirements are in
 | `type` | Fields | Meaning |
 |---|---|---|
 | `Hello` | `version` | First message. The protocol version of the client. |
-| `AcceptInvite` | `code`, `key`, `signature` | Use an invitation, with the public key of the new device. |
-| `SignIn` | `device`, `signature` | Sign in with a device that has already joined. |
-| `Invite` | `name` | Create an invitation for a new member. In alpha only an admin may do this. |
-| `InviteDevice` | `member` | Create an invitation for one more device of a member. Members may do this for themselves, and an admin for anyone. |
-| `Post` | `channel`, `sendId`, `content` | Post a message. The same `sendId` again gives no duplicate. |
+| `AcceptInvite` | `code`, `key`, `signature` | Use an invitation, with the public key of the new client. |
+| `SignIn` | `client`, `signature` | Sign in with a client that has already joined. |
+| `Invite` | `name` | Create an invitation for a new Snallian. In alpha only an admin may do this. |
+| `InviteClient` | `snallian` | Create an invitation for one more client of a Snallian. Snallians may do this for themselves, and an admin for anyone. |
+| `Snall` | `channel`, `sendId`, `content` | Send a snall, which is what a message on snallo is called. The same `sendId` again gives no duplicate. |
 | `ReadLatest` | `channel`, `maxNbrOfItems` | Ask for the newest entries. |
 | `ReadAfter` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
 | `ReadBefore` | `channel`, `nr`, `maxNbrOfItems` | Ask for the entries directly before number `nr`, to scroll back. |
 
 ```json
-{"type":"Hello","version":1}
+{"type":"Hello","version":2}
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B"}
-{"type":"SignIn","device":"d1","signature":"q80B"}
+{"type":"SignIn","client":"d1","signature":"q80B"}
 {"type":"Invite","name":"Alma"}
-{"type":"InviteDevice","member":"m1"}
-{"type":"Post","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
+{"type":"InviteClient","snallian":"m1"}
+{"type":"Snall","channel":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
 {"type":"ReadLatest","channel":"c1","maxNbrOfItems":50}
 {"type":"ReadAfter","channel":"c1","nr":41,"maxNbrOfItems":50}
 {"type":"ReadBefore","channel":"c1","nr":41,"maxNbrOfItems":50}
@@ -45,18 +45,18 @@ This is how a snallo client talks to the server. The requirements are in
 | `type` | Fields | Meaning |
 |---|---|---|
 | `Welcome` | `version`, `challenge` | Answer to `Hello`. The challenge is random and new for each connection. |
-| `SignedIn` | `member`, `device`, `members`, `channels` | The device is accepted. Who you are, who the members are, and the channels. |
-| `MemberJoined` | `member` | A new member has joined. |
-| `Invited` | `name`, `code` | Answer to `Invite` and `InviteDevice`: the name of the member, and the code to put in the link. |
+| `SignedIn` | `snallian`, `client`, `snallians`, `channels` | The client is accepted. Who you are, who the Snallians are, and the channels. |
+| `SnallianJoined` | `snallian` | A new Snallian has joined. |
+| `Invited` | `name`, `code` | Answer to `Invite` and `InviteClient`: the name of the Snallian, and the code to put in the link. |
 | `Entries` | `channel`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the channel. |
-| `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Post`, and is otherwise null. |
+| `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
-{"type":"Welcome","version":1,"challenge":"9fQz"}
-{"type":"SignedIn","member":"m1","device":"d1","members":[{"id":"m1","name":"Alma","invitedBy":null}],"channels":[{"id":"c1","name":"family"}]}
-{"type":"MemberJoined","member":{"id":"m2","name":"Bo","invitedBy":"m1"}}
+{"type":"Welcome","version":2,"challenge":"9fQz"}
+{"type":"SignedIn","snallian":"m1","client":"d1","snallians":[{"id":"m1","name":"Alma","invitedBy":null}],"channels":[{"id":"c1","name":"family"}]}
+{"type":"SnallianJoined","snallian":{"id":"m2","name":"Bo","invitedBy":"m1"}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
-{"type":"Entries","channel":"c1","entries":[{"nr":42,"event":{"type":"Posted","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
+{"type":"Entries","channel":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
 {"type":"Failed","reason":"BadInvite","sendId":null}
 {"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
 ```
@@ -65,7 +65,7 @@ This is how a snallo client talks to the server. The requirements are in
 
 | What | At most |
 |---|---|
-| The text of a message | 4000 UTF-16 units |
+| The text of a snall | 4000 UTF-16 units |
 | A name | 40 UTF-16 units |
 | `sendId` | 64 UTF-16 units |
 | Age of an invitation | 7 days |
@@ -83,11 +83,11 @@ nor answered a WebSocket ping for 75 seconds. The server sends a ping every 25 s
 
 ## Signing in
 
-A device proves that it has its private key without showing it. This is called **challenge–response**: the server sends
-a random text, the *challenge*, and the device answers with a signature of it. The server checks the signature with the
-public key, which it got when the device joined.
+A client proves that it has its private key without showing it. This is called **challenge–response**: the server sends
+a random text, the *challenge*, and the client answers with a signature of it. The server checks the signature with the
+public key, which it got when the client joined.
 
-- The server stores only the public key of a device. Someone who gets hold of it still cannot sign in, which would have
+- The server stores only the public key of a client. Someone who gets hold of it still cannot sign in, which would have
   been a risk with a password.
 - The challenge is new for each connection. Otherwise, someone who had copied an old signature could send it again and
   be let in.
@@ -95,8 +95,8 @@ public key, which it got when the device joined.
 Step by step:
 
 1. The client sends `Hello`, and the server answers `Welcome` with a challenge.
-2. The client signs the text `snallo-1:` followed by the challenge, with the private key of the device. The private
-   key never leaves the device.
+2. The client signs the text `snallo-1:` followed by the challenge, with the private key of the client. The private
+   key never leaves the client.
 3. The client sends `AcceptInvite` the first time, and `SignIn` after that. The server checks the signature.
 4. The server answers `SignedIn`. Until then it refuses everything else.
 
@@ -106,7 +106,7 @@ The signature is ECDSA with the curve P-256 and SHA-256, which both web browsers
 terms, `key` is the public key exported as `spki`, and `signature` is what `sign` returns. Both are written in Base64.
 
 If the connection is lost before the answer to `AcceptInvite` arrives, the client cannot know if it has joined. It then
-sends `AcceptInvite` again with the same code and the same key. If that device has already joined it is signed in, and
+sends `AcceptInvite` again with the same code and the same key. If that client has already joined it is signed in, and
 nothing else happens. For all other keys the code is used up.
 
 The code of an invitation is placed after `#` in the link. Browsers do not send that part to the server when they
@@ -121,7 +121,7 @@ lower than `lastNr` there is more to read. The server never sends more than 200 
 New entries can arrive before the client has got what it missed. If the first number it gets is not the one directly after
 the last it has, there is a gap, and it has to ask for what is in between.
 
-If a client is unsure whether a message was sent, it sends it again with the same `sendId`.
+If a client is unsure whether a snall was sent, it sends it again with the same `sendId`.
 
 ## Changing the protocol
 
@@ -132,5 +132,5 @@ If a client is unsure whether a message was sent, it sends it again with the sam
 
 ## Open questions
 
-- How does a member withdraw a device that has been lost or stolen?
-- Who may see who has invited whom? In version 1 all members can.
+- How does a Snallian withdraw a client that has been lost or stolen?
+- Who may see who has invited whom? In this version all Snallians can.

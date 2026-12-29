@@ -5,9 +5,9 @@ import Json.given
 class JsonSuite extends munit.FunSuite:
 
   test("messages are the same after being written and read"):
-    val post: ToServer = ToServer.Post(ChannelId("c1"), SendId("d1-1"), Content.Plain("Å \"citat\" \n 😀 \u2028"))
-    assertEquals(Json.decode[ToServer](Json.encode(post)), Some(post))
-    val entry = Entry(EntryNr(1), Event.Posted(MemberId("m1"), Millis(1798041600000L), SendId("x"), Content.Plain("hi")))
+    val snall: ToServer = ToServer.Snall(ChannelId("c1"), SendId("d1-1"), Content.Plain("Å \"citat\" \n 😀 \u2028"))
+    assertEquals(Json.decode[ToServer](Json.encode(snall)), Some(snall))
+    val entry = Entry(EntryNr(1), Event.Snalled(SnallianId("m1"), Millis(1798041600000L), SendId("x"), Content.Plain("hi")))
     val entries: ToClient = ToClient.Entries(ChannelId("c1"), Seq(entry), lastNr = EntryNr(1))
     assertEquals(Json.decode[ToClient](Json.encode(entries)), Some(entries))
 
@@ -20,14 +20,14 @@ class JsonSuite extends munit.FunSuite:
 
   test("null is not accepted inside a message"):
     for json <- Seq(
-      """{"type":"SignIn","device":null,"signature":"s"}""",
-      """{"type":"Post","channel":"c1","sendId":"x","content":null}""",
-      """{"type":"Post","channel":"c1","sendId":"x","content":{"type":"Plain","text":null}}""",
+      """{"type":"SignIn","client":null,"signature":"s"}""",
+      """{"type":"Snall","channel":"c1","sendId":"x","content":null}""",
+      """{"type":"Snall","channel":"c1","sendId":"x","content":{"type":"Plain","text":null}}""",
     ) do assertEquals(Json.decode[ToServer](json), None, json)
     assertEquals(Json.decode[ToClient]("""{"type":"Entries","channel":"c1","entries":[null],"lastNr":1}"""), None)
 
   test("a missing inviter is written as null, and can be read"):
-    val joined: ToClient = ToClient.MemberJoined(Member(MemberId("m1"), "Alma", invitedBy = None))
+    val joined: ToClient = ToClient.SnallianJoined(Snallian(SnallianId("m1"), "Alma", invitedBy = None))
     assertEquals(Json.decode[ToClient](Json.encode(joined)), Some(joined))
 
   test("deeply nested JSON does no harm"):

@@ -9,7 +9,7 @@ class CannotSave(cause: Throwable) extends Exception(cause)
 
 object Problem:
   /** For the log: what went wrong and where in the code. Messages of exceptions are left out, except about files and
-    * network, since they can contain what a member has written.
+    * network, since they can contain what a Snallian has written.
     */
   def describe(problem: Throwable): String =
     val causes = Iterator.iterate(problem)(_.getCause).takeWhile(_ != null).take(5)

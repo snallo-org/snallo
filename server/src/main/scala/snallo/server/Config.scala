@@ -6,7 +6,7 @@ import java.nio.file.{Files, InvalidPathException, Path}
 
 /** The settings of the server. The default values suit a developer.
   *
-  * @param url     where members find the web client, for example https://app.snallo.org
+  * @param url     where Snallians find the web client, for example https://app.snallo.org
   * @param host    the network address to listen on
   * @param dataDir the directory where everything is stored
   * @param isBehindProxy true if everyone comes through a proxy, which tells where they come from in X-Forwarded-For. Then

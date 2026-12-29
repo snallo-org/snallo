@@ -1,7 +1,7 @@
 package snallo.web
 
 import snallo.InviteCode
-import snallo.client.{Client, ClientState, Input}
+import snallo.client.{ClientRunner, ClientState, Input}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -12,7 +12,7 @@ object Main:
 
   def main(args: Array[String]): Unit =
     val state = Var(ClientState())
-    val client = Client(webSocketAddress, BrowserStore, onChange = state.set(_), onForgetLink = forgetLink)
+    val client = ClientRunner(webSocketAddress, BrowserStore, onChange = state.set(_), onForgetLink = forgetLink)
 
     val place = dom.document.getElementById("app")
     place.textContent = ""

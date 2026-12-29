@@ -31,7 +31,7 @@ sbt "server/run invite-admin Alma"
 sbt "server/run run"
 ```
 
-The first command prints an invitation link for the first member. The second starts the server at `localhost:8080`, where you open the link, and
+The first command prints an invitation link for the first Snallian. The second starts the server at `localhost:8080`, where you open the link, and
 stores everything in the directory `data`. For more, see `sbt "server/run help"`. The link works for 7 days.
 To try if it can send mail: `sbt "server/run try-mail alma@example.org"`, after setting `mail.*`.
 To change the settings, copy

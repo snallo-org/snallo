@@ -45,7 +45,7 @@ trait Texts:
   def members: String
   def backToChat: String
   def you: String
-  def addDevice: String
+  def addClient: String
   def inviteSomeone: String
   def nameOfNew: String
   def createLink: String
@@ -59,9 +59,9 @@ trait Texts:
 
   def tooLong(nbrOfCharacters: Int): String
   def earlier: String
-  def noMessages: String
-  def newMessages: String
-  def writeMessage: String
+  def noSnalls: String
+  def newSnalls: String
+  def writeSnall: String
   def send: String
   def sending: String
   def waitsForConnection: String
@@ -78,7 +78,7 @@ object EnglishTexts extends Texts:
   val join         = "Join"
   val joinHow      = "You have been invited. The link works once, and then snallo remembers you in this web browser, without a password."
   val joinWhere    = "Did the link open inside another app? Then open it in your usual web browser before you join."
-  val earlyVersion = "This is an early test version. Messages are not end-to-end encrypted: whoever runs the server can read them."
+  val earlyVersion = "This is an early test version. What you write is not end-to-end encrypted: whoever runs the server can read it."
 
   val needInvitation    = "You need an invitation"
   val needInvitationHow = "Ask someone who uses snallo to send you a link, and open it in this web browser."
@@ -91,7 +91,7 @@ object EnglishTexts extends Texts:
   def refused(reason: Reason) = reason match
     case Reason.BadInvite    => ("This link cannot be used", "It has already been used, it is too old, or it is not complete. Ask for a new one.")
     case Reason.WrongVersion => ("There is a new version of snallo", "Load the page again to get it.")
-    case _                   => ("snallo does not recognize this device", "Ask for a new link, and open it in this web browser.")
+    case _                   => ("snallo does not recognize this web browser", "Ask for a new link, and open it in this web browser.")
 
   def status(link: Link) = link match
     case Link.Online     => "Connected"
@@ -101,7 +101,7 @@ object EnglishTexts extends Texts:
   val members       = "Members"
   val backToChat    = "Back"
   val you           = "you"
-  val addDevice     = "Add device"
+  val addClient     = "Add client"
   val inviteSomeone = "Invite someone"
   val nameOfNew     = "Name"
   val createLink    = "Create link"
@@ -113,17 +113,17 @@ object EnglishTexts extends Texts:
   val close  = "Close"
 
   def notice(notice: Notice) = notice match
-    case Notice.LinkNotUsed => "You are already a member on this device, so the link was not used. It still works for the person it is meant for."
+    case Notice.LinkNotUsed => "You already use snallo in this web browser, so the link was not used. It still works for the person it is meant for."
     case Notice.NotDone(Reason.NotAllowed) => "You are not allowed to do that."
     case Notice.NoAnswer                   => "The connection was lost before the link was ready. Try again when you are connected."
     case Notice.NotDone(_)                 => "That did not work."
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters characters too long"
-  val earlier      = "Show earlier messages"
-  val noMessages   = "No messages yet. Write the first one!"
-  val newMessages  = "New messages ↓"
-  val writeMessage = "Write a message"
-  val send         = "Send"
+  val earlier      = "Show earlier snalls"
+  val noSnalls     = "No snalls yet. A snall is a message on snallo. Write the first one!"
+  val newSnalls    = "New snalls ↓"
+  val writeSnall   = "Write a snall"
+  val send         = "Snall"
   val sending      = "Sending…"
   val waitsForConnection = "Will be sent when you are connected"
   val notSent      = "Not sent"
@@ -139,7 +139,7 @@ object SwedishTexts extends Texts:
   val join         = "Gå med"
   val joinHow      = "Du är inbjuden. Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord."
   val joinWhere    = "Öppnades länken inuti en annan app? Öppna den då i din vanliga webbläsare innan du går med."
-  val earlyVersion = "Det här är en tidig testversion. Meddelanden är inte totalsträckskrypterade: den som sköter servern kan läsa dem."
+  val earlyVersion = "Det här är en tidig testversion. Det du skriver är inte totalsträckskrypterat: den som sköter servern kan läsa det."
 
   val needInvitation    = "Du behöver en inbjudan"
   val needInvitationHow = "Be någon som använder snallo att skicka en länk till dig, och öppna den i den här webbläsaren."
@@ -152,7 +152,7 @@ object SwedishTexts extends Texts:
   def refused(reason: Reason) = reason match
     case Reason.BadInvite    => ("Länken går inte att använda", "Den är redan använd, för gammal eller inte fullständig. Be om en ny.")
     case Reason.WrongVersion => ("Det finns en ny version av snallo", "Ladda om sidan för att få den.")
-    case _                   => ("snallo känner inte igen den här enheten", "Be om en ny länk, och öppna den i den här webbläsaren.")
+    case _                   => ("snallo känner inte igen den här webbläsaren", "Be om en ny länk, och öppna den i den här webbläsaren.")
 
   def status(link: Link) = link match
     case Link.Online     => "Ansluten"
@@ -162,7 +162,7 @@ object SwedishTexts extends Texts:
   val members       = "Medlemmar"
   val backToChat    = "Tillbaka"
   val you           = "du"
-  val addDevice     = "Lägg till enhet"
+  val addClient     = "Lägg till klient"
   val inviteSomeone = "Bjud in någon"
   val nameOfNew     = "Namn"
   val createLink    = "Skapa länk"
@@ -174,17 +174,17 @@ object SwedishTexts extends Texts:
   val close  = "Stäng"
 
   def notice(notice: Notice) = notice match
-    case Notice.LinkNotUsed => "Du är redan medlem på den här enheten, så länken användes inte. Den fungerar fortfarande för den som ska ha den."
+    case Notice.LinkNotUsed => "Du använder redan snallo i den här webbläsaren, så länken användes inte. Den fungerar fortfarande för den som ska ha den."
     case Notice.NotDone(Reason.NotAllowed) => "Det får du inte göra."
     case Notice.NoAnswer                   => "Anslutningen bröts innan länken var klar. Försök igen när du är ansluten."
     case Notice.NotDone(_)                 => "Det gick inte."
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters tecken för långt"
-  val earlier      = "Visa tidigare meddelanden"
-  val noMessages   = "Inga meddelanden än. Skriv det första!"
-  val newMessages  = "Nya meddelanden ↓"
-  val writeMessage = "Skriv ett meddelande"
-  val send         = "Skicka"
+  val earlier      = "Visa tidigare snallar"
+  val noSnalls     = "Inga snallar än. En snall är ett meddelande på snallo. Skriv den första!"
+  val newSnalls    = "Nya snallar ↓"
+  val writeSnall   = "Skriv en snall"
+  val send         = "Snalla"
   val sending      = "Skickar…"
   val waitsForConnection = "Skickas när du är ansluten"
   val notSent      = "Inte skickat"

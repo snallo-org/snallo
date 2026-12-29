@@ -6,7 +6,7 @@ import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
 
-/** The messages of a channel, and the box to write in. */
+/** The snalls of a channel, and the box to write in. */
 class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Language, tell: Input => Unit):
   private val texts = language.texts
   private val shownRows = state.map(Row.all(_, channel, language)).distinct
@@ -14,7 +14,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
   private val draft = Var(BrowserStore.loadDraft(channel))
   private val nbrOfTooMany = draft.signal.map(_.trim.length - Protocol.MaxTextLength)
 
-  /** True as long as the member has not scrolled up. New messages are then scrolled into view. */
+  /** True as long as the user has not scrolled up. New snalls are then scrolled into view. */
   private val isAtBottom = Var(true)
   private val lastSeen = Var(0L)
   private val hasNewer = history.combineWith(isAtBottom.signal, lastSeen.signal).map: (h, atBottom, seen) =>
@@ -23,9 +23,9 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
   private var firstNr = Option.empty[EntryNr]
   private var lastNr = Option.empty[EntryNr]
   private var hasMoreAbove = false
-  /** The content has changed, and `adjust` will soon scroll. Until then it is not the member who has scrolled. */
+  /** The content has changed, and `adjust` will soon scroll. Until then it is not the user who has scrolled. */
   private var isChanging = false
-  /** From the top of what is visible to the end. It is kept when earlier messages are added above. */
+  /** From the top of what is visible to the end. It is kept when earlier snalls are added above. */
   private var distanceToEnd = 0.0
 
   private val log = div(
@@ -36,7 +36,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
       button(cls := "earlier", tpe := "button", texts.earlier, onClick --> (_ => tell(Input.ReadEarlier(channel))))
     )),
     child.maybe <-- state.map(s => s.isOnline && s.histories.contains(channel) && Row.all(s, channel, language).isEmpty).distinct
-      .map(Option.when(_)(p(cls := "empty muted", texts.noMessages))),
+      .map(Option.when(_)(p(cls := "empty muted", texts.noSnalls))),
     children <-- shownRows.split(_.key)((_, first, row) => showRow(first, row)),
     onScroll --> (_ => if !isChanging then scrolled()),
   )
@@ -47,7 +47,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
     form(
       cls := "write",
       child.maybe <-- hasNewer.distinct.map(Option.when(_)(
-        button(cls := "newer main", tpe := "button", texts.newMessages, onClick --> (_ => scrollToBottom()))
+        button(cls := "newer main", tpe := "button", texts.newSnalls, onClick --> (_ => scrollToBottom()))
       )),
       child.maybe <-- nbrOfTooMany.map(n => Option.when(n > 0)(n)).distinct.map(_.map: n =>
         div(cls := "too-long", role := "status", texts.tooLong(n))),
@@ -57,7 +57,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
         tpe := "submit",
         texts.send,
         disabled <-- draft.signal.combineWith(nbrOfTooMany).map((text, tooMany) => text.isBlank || tooMany > 0),
-        // Otherwise the keyboard of a phone goes away for each message.
+        // Otherwise the keyboard of a phone goes away for each snall.
         onMouseDown.preventDefault --> (_ => ()),
       ),
       onSubmit.preventDefault --> (_ => send()),
@@ -76,7 +76,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
       dom.ResizeObserver((_, _) => adjust()).observe(log.ref),
   )
 
-  /** Scrolls after something has been added, so that the member can go on reading. */
+  /** Scrolls after something has been added, so that the user can go on reading. */
   private def adjust(): Unit =
     isChanging = false
     if isAtBottom.now() then scrollToBottom()
@@ -95,8 +95,8 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
 
   private def writeBox = textArea(
     rows := 1,
-    placeholder := texts.writeMessage,
-    aria.label := texts.writeMessage,
+    placeholder := texts.writeSnall,
+    aria.label := texts.writeSnall,
     dir := "auto",
     controlled(value <-- draft, onInput.mapToValue --> draft),
     // Enter sends, except on a touch screen, where it is a new line and the button sends.
@@ -126,10 +126,10 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
     case Row.Day(date) => div(cls := "day", date)
 
     case written: Row.Written =>
-      // A name can become known later, and an earlier message can turn out to be from the same member.
+      // A name can become known later, and an earlier snall can turn out to be from the same Snallian.
       val current = row.map { case w: Row.Written => w; case _ => written }
       div(
-        cls := "message",
+        cls := "snall",
         cls("own") := written.isOwn,
         cls("first") <-- current.map(_.isFirst),
         child.maybe <-- current.map(w => Option.when(w.isFirst && !w.isOwn)(div(cls := "by", w.by))),
@@ -143,7 +143,7 @@ class ChannelView(channel: ChannelId, state: Signal[ClientState], language: Lang
       val isRefused = row.map { case Row.Waiting(o, _) => o.problem.isDefined; case _ => false }.distinct
       val isOnline = row.map { case Row.Waiting(_, online) => online; case _ => false }.distinct
       div(
-        cls := "message own waiting",
+        cls := "snall own waiting",
         cls("refused") <-- isRefused,
         div(cls := "text", text),
         div(cls := "time", child.text <-- isRefused.combineWith(isOnline).map: (refused, online) =>

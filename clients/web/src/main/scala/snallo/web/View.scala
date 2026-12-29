@@ -6,13 +6,13 @@ import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
 
-/** The whole page in one language. It shows the state, and tells the client what the member does. */
+/** The whole page in one language. It shows the state, and tells the client what the user does. */
 class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
   private val texts = language.texts
 
   val element: HtmlElement =
     val access = state.map(_.access).distinct
-    // What has been shown once stays while the connection is lost, so that the member can go on reading and writing.
+    // What has been shown once stays while the connection is lost, so that the user can go on reading and writing.
     val channel = state.map(s => s.access match
       case _: Access.Joined => s.channels.headOption // there is only one in alpha
       case _                => None
@@ -83,7 +83,7 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
 
   private def membersPanel: HtmlElement =
     val canInvite = state.map(s => s.isOnline && !s.isInviting).distinct
-    val shown = state.map(s => (s.members.sortBy(_.name.toLowerCase), s.me, s.isAdmin)).distinct
+    val shown = state.map(s => (s.snallians.sortBy(_.name.toLowerCase), s.me, s.isAdmin)).distinct
     val name = Var("")
     asideTag(
       cls := "members",
@@ -95,10 +95,10 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
             li(
               span(if isMe then s"${member.name} (${texts.you})" else member.name),
               Option.when(isMe || isAdmin)(button(
-                tpe := "button", texts.addDevice,
-                aria.label := s"${texts.addDevice}: ${member.name}",
+                tpe := "button", texts.addClient,
+                aria.label := s"${texts.addClient}: ${member.name}",
                 disabled <-- canInvite.map(!_),
-                onClick --> (_ => tell(Input.InviteDevice(member.id))),
+                onClick --> (_ => tell(Input.InviteClient(member.id))),
               )),
             )
       ),
@@ -153,7 +153,7 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
         ),
         Option.when(!js.isUndefined(navigator.share))(
           button(tpe := "button", texts.share, onClick --> { _ =>
-            // The promise fails if the member changes their mind, which is fine.
+            // The promise fails if the user changes their mind, which is fine.
             navigator.share(js.Dynamic.literal(url = link)).applyDynamic("catch")((_: js.Any) => ())
           })
         ),

@@ -33,6 +33,6 @@ class StateStore(store: EventStore):
 
 /** How changes are written on disk. As in the protocol, names in the code are names in the files. */
 object StateStore:
-  given ReadWriter[Device]    = ReadWriter.derived
+  given ReadWriter[Client]    = ReadWriter.derived
   given ReadWriter[InviteFor] = ReadWriter.derived
   given ReadWriter[Change]    = ReadWriter.derived

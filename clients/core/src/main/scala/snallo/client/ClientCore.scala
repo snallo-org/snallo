@@ -3,17 +3,17 @@ package snallo.client
 import language.experimental.safe
 import snallo.*
 
-/** What a client can be told: by the member, by the server, by the clock or by the device. */
+/** What a client can be told: by the user, by the server, by the clock or by the place where it runs. */
 enum Input:
-  /** @param saved what is saved on the device, if it has a key
+  /** @param saved what is saved on the client, if it has a key
     * @param code   from the link that was opened, if any
-    * @param unsent messages that were written the last time, and were never confirmed
+    * @param unsent snalls that were written the last time, and were never confirmed
     */
   case Started(saved: Option[SavedAccess], code: Option[InviteCode], unsent: Vector[Outgoing] = Vector.empty)
   case Join
   case KeySaved(code: InviteCode)
   case KeyNotSaved
-  /** The key on this device does not work any more. */
+  /** The key of this client does not work any more. */
   case CannotSign
   case Opened
   case Closed
@@ -27,12 +27,12 @@ enum Input:
   case Discard(sendId: SendId)
   case ReadEarlier(channel: ChannelId)
   case Invite(name: String)
-  case InviteDevice(member: MemberId)
+  case InviteClient(snallian: SnallianId)
   case CloseInvitation
   case CloseNotice
 
-/** What is saved on the device together with its key. The device is known when the server has accepted the key. */
-case class SavedAccess(code: InviteCode, device: Option[DeviceId])
+/** What a client saves together with its key. Its id is known when the server has accepted the key. */
+case class SavedAccess(code: InviteCode, client: Option[ClientId])
 
 /** What the client has to do, in this order. */
 enum Effect:
@@ -42,7 +42,7 @@ enum Effect:
   case Sign(challenge: Challenge)
   /** Create a key and save it together with the code, and then give the input KeySaved or KeyNotSaved. */
   case CreateKey(code: InviteCode)
-  case SaveDevice(device: DeviceId)
+  case SaveClient(client: ClientId)
   /** Remove the code of the invitation from the address bar. */
   case ForgetLink
 
@@ -52,7 +52,7 @@ object ClientCore:
 
   type Result = (ClientState, Vector[Effect])
 
-  /** How many entries to ask for at first, and when the member wants to see earlier ones. */
+  /** How many entries to ask for at first, and when the user wants to see earlier ones. */
   val PageSize = 50
 
   /** If the server has not answered after this long, the connection is considered lost. After failed attempts the client
@@ -68,10 +68,10 @@ object ClientCore:
 
   val MaxRetryDelay = 30_000L
 
-  /** An attempt to connect that is older than this is started over when the device wakes up. */
+  /** An attempt to connect that is older than this is started over when the computer or phone wakes up. */
   val FreshTime = 2_000L
 
-  /** @param now milliseconds, according to the clock of the device */
+  /** @param now milliseconds, according to the clock where the client runs */
   def receive(state: ClientState, input: Input, now: Long): Result = input match
     case Input.Started(saved, code, unsent) => started(state.copy(outbox = unsent), saved, code, now)
 
@@ -79,7 +79,7 @@ object ClientCore:
       case Invited(code) => (state, Vector(CreateKey(code)))
       case _             => (state, Vector.empty)
 
-    // What was not sent before can have been written by someone else, as another member.
+    // What was not sent before can have been written by someone else, as another Snallian.
     case Input.KeySaved(code) => connect(state.copy(access = Joining(code), outbox = Vector.empty), now)
     case Input.KeyNotSaved    => (state.copy(access = CannotSaveKey), Vector.empty)
 
@@ -97,7 +97,7 @@ object ClientCore:
     case Input.Signed(challenge, key, signature) =>
       (state.link, state.access) match
         case (SigningIn(`challenge`), Joining(code))     => ask(state, now, ToServer.AcceptInvite(code, key, signature))
-        case (SigningIn(`challenge`), Joined(device, _)) => ask(state, now, ToServer.SignIn(device, signature))
+        case (SigningIn(`challenge`), Joined(client, _)) => ask(state, now, ToServer.SignIn(client, signature))
         case _                                           => (state, Vector.empty) // the connection was lost meanwhile
 
     case Input.Tick   => tick(state, now)
@@ -108,7 +108,7 @@ object ClientCore:
       if !Validate.isContentOk(outgoing.content) then (state, Vector.empty)
       else
         val next = state.copy(outbox = state.outbox :+ outgoing)
-        if state.isOnline then ask(next, now, post(outgoing)) else (next, Vector.empty)
+        if state.isOnline then ask(next, now, snall(outgoing)) else (next, Vector.empty)
 
     case Input.Discard(sendId) =>
       (state.copy(outbox = state.outbox.filterNot(o => o.sendId == sendId && o.problem.isDefined)), Vector.empty)
@@ -118,15 +118,15 @@ object ClientCore:
       case _                          => (state, Vector.empty)
 
     case Input.Invite(name)         => askForInvitation(state, now, ToServer.Invite(name))
-    case Input.InviteDevice(member) => askForInvitation(state, now, ToServer.InviteDevice(member))
+    case Input.InviteClient(snallian) => askForInvitation(state, now, ToServer.InviteClient(snallian))
     case Input.CloseInvitation      => (state.copy(invitation = None), Vector.empty)
     case Input.CloseNotice          => (state.copy(notice = None), Vector.empty)
 
   private def started(state: ClientState, saved: Option[SavedAccess], code: Option[InviteCode], now: Long): Result =
     (saved, code) match
-      case (Some(SavedAccess(old, Some(device))), _) =>
-        connect(state.copy(access = Joined(device, unusedCode = code.filter(_ != old))), now)
-      // The answer never came the last time. The device may have joined, so it has to use the same key again.
+      case (Some(SavedAccess(old, Some(client))), _) =>
+        connect(state.copy(access = Joined(client, unusedCode = code.filter(_ != old))), now)
+      // The answer never came the last time. The client may have joined, so it has to use the same key again.
       case (Some(SavedAccess(old, None)), _) if code.forall(_ == old) => connect(state.copy(access = Joining(old)), now)
       case (_, Some(code)) => (state.copy(access = Invited(code)), Vector.empty)
       case _               => (state.copy(access = NoInvitation), Vector.empty)
@@ -188,7 +188,7 @@ object ClientCore:
     case Some(nr) => ToServer.ReadAfter(channel, nr, PageSize)
     case None     => ToServer.ReadLatest(channel, PageSize)
 
-  private def post(outgoing: Outgoing): ToServer = ToServer.Post(outgoing.channel, outgoing.sendId, outgoing.content)
+  private def snall(outgoing: Outgoing): ToServer = ToServer.Snall(outgoing.channel, outgoing.sendId, outgoing.content)
 
   private def received(state: ClientState, message: ToClient, now: Long): Result = message match
     case ToClient.Welcome(_, challenge) =>
@@ -197,8 +197,8 @@ object ClientCore:
 
     case in: ToClient.SignedIn => signedIn(state, in, now)
 
-    case ToClient.MemberJoined(member) =>
-      (state.copy(members = state.members.filterNot(_.id == member.id) :+ member), Vector.empty)
+    case ToClient.SnallianJoined(snallian) =>
+      (state.copy(snallians = state.snallians.filterNot(_.id == snallian.id) :+ snallian), Vector.empty)
 
     case ToClient.Invited(name, code) => (state.copy(invitation = Some(Invitation(name, code)), isInviting = false), Vector.empty)
 
@@ -214,9 +214,9 @@ object ClientCore:
 
   private def notSignedIn(state: ClientState, reason: Reason, now: Long): Result =
     val access = (reason, state.access) match
-      // The key on this device is of no use, for example since the server has started from the beginning again.
-      case (Reason.UnknownDevice | Reason.BadSignature, Joined(_, Some(code))) => Some(Invited(code))
-      case (Reason.UnknownDevice | Reason.BadSignature | Reason.BadInvite | Reason.WrongVersion, _) => Some(Refused(reason))
+      // The key of this client is of no use, for example since the server has started from the beginning again.
+      case (Reason.UnknownClient | Reason.BadSignature, Joined(_, Some(code))) => Some(Invited(code))
+      case (Reason.UnknownClient | Reason.BadSignature | Reason.BadInvite | Reason.WrongVersion, _) => Some(Refused(reason))
       case _ => None // try again
     disconnect(state.copy(access = access.getOrElse(state.access)), now)
 
@@ -225,24 +225,24 @@ object ClientCore:
       case Joined(_, Some(_)) => Some(Notice.LinkNotUsed)
       case _                  => state.notice
     val save = state.access match
-      case Joined(in.device, _) => Vector.empty
-      case _                    => Vector(SaveDevice(in.device))
+      case Joined(in.client, _) => Vector.empty
+      case _                    => Vector(SaveClient(in.client))
     val ids = in.channels.map(_.id).toSet
     val next = state.copy(
-      access = Joined(in.device),
+      access = Joined(in.client),
       link = Online,
-      me = Some(in.member),
-      members = in.members.toVector,
+      me = Some(in.snallian),
+      snallians = in.snallians.toVector,
       channels = in.channels.toVector,
       histories = state.histories.filter((id, _) => ids(id)),
       notice = notice,
     )
     val (asked, questions) = askForNews(next, now)
-    val (last, posts) = ask(asked, now, next.outbox.filter(_.problem.isEmpty).map(post)*)
-    (last, save ++ Vector(ForgetLink) ++ questions ++ posts)
+    val (last, snalls) = ask(asked, now, next.outbox.filter(_.problem.isEmpty).map(snall)*)
+    (last, save ++ Vector(ForgetLink) ++ questions ++ snalls)
 
   private def gotEntries(state: ClientState, channel: ChannelId, entries: Vector[Entry], lastNr: EntryNr, now: Long): Result =
-    val confirmed = entries.map(_.event).collect { case Event.Posted(by, _, sendId, _) if state.me.contains(by) => sendId }.toSet
+    val confirmed = entries.map(_.event).collect { case Event.Snalled(by, _, sendId, _) if state.me.contains(by) => sendId }.toSet
     val next = state.copy(
       outbox = state.outbox.filterNot(o => o.channel == channel && confirmed(o.sendId)),
       nbrOfFailedAttempts = 0, // not already when signing in, since the network may be too slow for what comes after it

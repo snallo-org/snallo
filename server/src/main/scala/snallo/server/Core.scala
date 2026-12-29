@@ -6,8 +6,8 @@ import snallo.*
 /** Identifies a connection for as long as the server runs. */
 case class ConnectionId(nr: Long)
 
-/** What the server knows about a connection. It is signed in when `device` is defined. */
-case class Connection(challenge: Option[Challenge] = None, device: Option[Device] = None)
+/** What the server knows about a connection. It is signed in when `client` is defined. */
+case class Connection(challenge: Option[Challenge] = None, client: Option[Client] = None)
 
 case class State(
   registry: Registry = Registry(),
@@ -46,10 +46,10 @@ class Core(env: Env):
   def receive(state: State, from: ConnectionId, message: Option[ToServer]): Result =
     state.connections.get(from) match
       case None => (state, Vector.empty) // it has just been closed
-      case Some(connection) => (message, connection.device) match
+      case Some(connection) => (message, connection.client) match
         case (None, _)                    => failed(state, from, BadMessage)
         case (Some(m), None)              => beforeSignIn(state, from, connection, m)
-        case (Some(m), Some(device))      => afterSignIn(state, from, device.member, m)
+        case (Some(m), Some(client))      => afterSignIn(state, from, client.snallian, m)
 
   private def beforeSignIn(state: State, from: ConnectionId, connection: Connection, message: ToServer): Result =
     import ToServer.*
@@ -68,9 +68,9 @@ class Core(env: Env):
       case (AcceptInvite(code, key, signature), Some(challenge)) =>
         val codeHash = env.hash(code)
         state.registry.joinedWith(codeHash, key) match
-          case Some(device) => // sent again by a device that never got the answer
+          case Some(client) => // sent again by a client that never got the answer
             orFailed(used, from):
-              for _ <- check(env.isSigned(challenge, key, signature), BadSignature) yield signedIn(used, from, device)
+              for _ <- check(env.isSigned(challenge, key, signature), BadSignature) yield signedIn(used, from, client)
           case None =>
             orFailed(used, from):
               for
@@ -81,42 +81,42 @@ class Core(env: Env):
       case (SignIn(id, signature), Some(challenge)) =>
         orFailed(used, from):
           for
-            device <- state.registry.devices.get(id).toRight(UnknownDevice)
-            _      <- check(env.isSigned(challenge, device.key, signature), BadSignature)
-          yield signedIn(used, from, device)
+            client <- state.registry.clients.get(id).toRight(UnknownClient)
+            _      <- check(env.isSigned(challenge, client.key, signature), BadSignature)
+          yield signedIn(used, from, client)
 
       case (_: AcceptInvite | _: SignIn, None) => failed(state, from, BadMessage)
-      case (post: Post, _)                     => failed(state, from, NotSignedIn, Some(post.sendId))
+      case (snall: Snall, _)                     => failed(state, from, NotSignedIn, Some(snall.sendId))
       case _                                   => failed(state, from, NotSignedIn)
 
   private def join(state: State, from: ConnectionId, codeHash: String, inviteFor: InviteFor, key: PublicKey): Result =
-    val deviceId = DeviceId(env.newId())
+    val clientId = ClientId(env.newId())
     inviteFor match
-      case InviteFor.NewDevice(member) =>
-        val device = Device(deviceId, member, key)
-        val (next, saved) = change(state, Change.DeviceJoined(codeHash, device, env.now()))
-        val (last, sent) = signedIn(next, from, device)
+      case InviteFor.NewClient(snallian) =>
+        val client = Client(clientId, snallian, key)
+        val (next, saved) = change(state, Change.ClientJoined(codeHash, client, env.now()))
+        val (last, sent) = signedIn(next, from, client)
         (last, saved ++ sent)
 
-      case InviteFor.NewMember(name, invitedBy) =>
-        val member = Member(MemberId(env.newId()), name, invitedBy)
-        val device = Device(deviceId, member.id, key)
-        val (next, saved) = change(state, Change.MemberJoined(codeHash, member, device, env.now()))
-        val told = toAllSignedIn(next, ToClient.MemberJoined(member)) // the new member is not signed in yet
-        val (last, sent) = signedIn(next, from, device)
+      case InviteFor.NewSnallian(name, invitedBy) =>
+        val snallian = Snallian(SnallianId(env.newId()), name, invitedBy)
+        val client = Client(clientId, snallian.id, key)
+        val (next, saved) = change(state, Change.SnallianJoined(codeHash, snallian, client, env.now()))
+        val told = toAllSignedIn(next, ToClient.SnallianJoined(snallian)) // the new Snallian is not signed in yet
+        val (last, sent) = signedIn(next, from, client)
         (last, saved ++ sent ++ told)
 
-  private def signedIn(state: State, from: ConnectionId, device: Device): Result =
+  private def signedIn(state: State, from: ConnectionId, client: Client): Result =
     val registry = state.registry
     val message = ToClient.SignedIn(
-      device.member,
-      device.id,
-      registry.members.values.toSeq.sortBy(_.id.value),
+      client.snallian,
+      client.id,
+      registry.snallians.values.toSeq.sortBy(_.id.value),
       registry.channels.values.toSeq.sortBy(_.id.value),
     )
-    (withConnection(state, from, Connection(device = Some(device))), Vector(Send(from, message)))
+    (withConnection(state, from, Connection(client = Some(client))), Vector(Send(from, message)))
 
-  private def afterSignIn(state: State, from: ConnectionId, member: MemberId, message: ToServer): Result =
+  private def afterSignIn(state: State, from: ConnectionId, snallian: SnallianId, message: ToServer): Result =
     import ToServer.*
     message match
       case _: (Hello | AcceptInvite | SignIn) => failed(state, from, BadMessage)
@@ -124,18 +124,18 @@ class Core(env: Env):
       case Invite(name) =>
         orFailed(state, from):
           for
-            _ <- check(state.registry.isAdmin(member), NotAllowed)
+            _ <- check(state.registry.isAdmin(snallian), NotAllowed)
             _ <- check(Validate.isNameOk(name), BadMessage)
-          yield sendInvite(state, from, name, InviteFor.NewMember(name, invitedBy = Some(member)))
+          yield sendInvite(state, from, name, InviteFor.NewSnallian(name, invitedBy = Some(snallian)))
 
-      case InviteDevice(ownerId) =>
+      case InviteClient(ownerId) =>
         orFailed(state, from):
           for
-            _     <- check(ownerId == member || state.registry.isAdmin(member), NotAllowed)
-            owner <- state.registry.members.get(ownerId).toRight(NotAllowed)
-          yield sendInvite(state, from, owner.name, InviteFor.NewDevice(ownerId))
+            _     <- check(ownerId == snallian || state.registry.isAdmin(snallian), NotAllowed)
+            owner <- state.registry.snallians.get(ownerId).toRight(NotAllowed)
+          yield sendInvite(state, from, owner.name, InviteFor.NewClient(ownerId))
 
-      case Post(channel, sendId, content) => post(state, from, member, channel, sendId, content)
+      case Snall(channel, sendId, content) => snall(state, from, snallian, channel, sendId, content)
 
       case ReadLatest(channel, maxNbrOfItems)     => read(state, from, channel)(_.latest(maxNbrOfItems))
       case ReadAfter(channel, nr, maxNbrOfItems)  => read(state, from, channel)(_.after(nr, maxNbrOfItems))
@@ -145,19 +145,19 @@ class Core(env: Env):
     val (next, saved, code) = invite(state, inviteFor)
     (next, saved :+ Send(from, ToClient.Invited(name, code)))
 
-  private def post(
-    state: State, from: ConnectionId, member: MemberId, channel: ChannelId, sendId: SendId, content: Content
+  private def snall(
+    state: State, from: ConnectionId, snallian: SnallianId, channel: ChannelId, sendId: SendId, content: Content
   ): Result =
     orFailed(state, from, Some(sendId)):
       for
         log <- state.logs.get(channel).toRight(UnknownChannel)
         _   <- check(Validate.isContentOk(content), BadMessage)
         _   <- check(Validate.isSendIdOk(sendId), BadMessage)
-      yield log.findPosted(member, sendId) match
-        case Some(entry) => // sent again by a client that was unsure: answer, but do not post twice
+      yield log.findSnall(snallian, sendId) match
+        case Some(entry) => // sent again by a client that was unsure: answer, but do not save it twice
           (state, Vector(Send(from, ToClient.Entries(channel, Seq(entry), log.lastNr))))
         case None =>
-          val (longer, entry) = log.add(Event.Posted(member, env.now(), sendId, content))
+          val (longer, entry) = log.add(Event.Snalled(snallian, env.now(), sendId, content))
           val next = state.copy(logs = state.logs + (channel -> longer))
           (next, SaveEntry(channel, entry) +: toAllSignedIn(next, ToClient.Entries(channel, Seq(entry), longer.lastNr)))
 
@@ -184,7 +184,7 @@ class Core(env: Env):
     state.copy(connections = state.connections + (id -> connection))
 
   private def toAllSignedIn(state: State, message: ToClient): Vector[Effect] =
-    state.connections.toVector.collect { case (id, c) if c.device.isDefined => Send(id, message) }
+    state.connections.toVector.collect { case (id, c) if c.client.isDefined => Send(id, message) }
 
   private def check(isOk: Boolean, reason: Reason): Either[Reason, Unit] = Either.cond(isOk, (), reason)
 

@@ -49,11 +49,11 @@ class SnalloServerSuite extends munit.FunSuite:
     def challenge(): Challenge = ask(ToServer.Hello(Protocol.Version)) match
       case ToClient.Welcome(_, challenge) => challenge
       case other => fail(s"unexpected: $other")
-    def accept(code: InviteCode, device: TestDevice): ToClient.SignedIn =
-      ask(ToServer.AcceptInvite(code, device.key, device.sign(challenge()))) match
+    def accept(code: InviteCode, client: TestClient): ToClient.SignedIn =
+      ask(ToServer.AcceptInvite(code, client.key, client.sign(challenge()))) match
         case in: ToClient.SignedIn => in
         case other => fail(s"unexpected: $other")
-    def signIn(id: DeviceId, device: TestDevice): ToClient = ask(ToServer.SignIn(id, device.sign(challenge())))
+    def signIn(id: ClientId, client: TestClient): ToClient = ask(ToServer.SignIn(id, client.sign(challenge())))
 
   private val directories = FunFixture[Path](
     setup = _ => Files.createTempDirectory("snallo-test"),
@@ -90,35 +90,35 @@ class SnalloServerSuite extends munit.FunSuite:
     case ToClient.Invited(_, code) => code
     case other => fail(s"unexpected: $other")
 
-  private def post(channel: ChannelId, sendId: String, text: String) =
-    ToServer.Post(channel, SendId(sendId), Content.Plain(text))
+  private def snall(channel: ChannelId, sendId: String, text: String) =
+    ToServer.Snall(channel, SendId(sendId), Content.Plain(text))
 
   private def texts(message: ToClient): Seq[String] = message match
-    case ToClient.Entries(_, entries, _) => entries.map(_.event).map { case Event.Posted(_, _, _, Content.Plain(s)) => s }
+    case ToClient.Entries(_, entries, _) => entries.map(_.event).map { case Event.Snalled(_, _, _, Content.Plain(s)) => s }
     case other => fail(s"unexpected: $other")
 
-  directories.test("sendAndReceive: what one member writes is shown to the others"): dir =>
+  directories.test("sendAndReceive: what one Snallian writes is shown to the others"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
       val (alma, bo) = (Client(port), Client(port))
-      val family = alma.accept(code, TestDevice()).channels.head.id
-      bo.accept(invite(alma, "Bo"), TestDevice())
-      assert(alma.next().isInstanceOf[ToClient.MemberJoined])
-      alma.send(post(family, "1", "Hej på dig 😀 中文"))
+      val family = alma.accept(code, TestClient()).channels.head.id
+      bo.accept(invite(alma, "Bo"), TestClient())
+      assert(alma.next().isInstanceOf[ToClient.SnallianJoined])
+      alma.send(snall(family, "1", "Hej på dig 😀 中文"))
       assertEquals(texts(alma.next()), Seq("Hej på dig 😀 中文"))
       assertEquals(texts(bo.next()), Seq("Hej på dig 😀 中文"))
 
-  directories.test("comeBackLater: messages written while a device was away are there, also after a restart"): dir =>
+  directories.test("comeBackLater: snalls written while a client was away are there, also after a restart"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    val (almasPhone, bosPhone) = (TestDevice(), TestDevice())
+    val (almasPhone, bosPhone) = (TestClient(), TestClient())
     val (family, almaId, boId) = withServer(dir): port =>
       val (alma, bo) = (Client(port), Client(port))
       val almaIn = alma.accept(code, almasPhone)
       val boIn = bo.accept(invite(alma, "Bo"), bosPhone)
       bo.socket.abort()
       alma.next() // Bo has joined
-      for i <- 1 to 3 do alma.ask(post(almaIn.channels.head.id, s"$i", s"nr $i"))
-      (almaIn.channels.head.id, almaIn.device, boIn.device)
+      for i <- 1 to 3 do alma.ask(snall(almaIn.channels.head.id, s"$i", s"nr $i"))
+      (almaIn.channels.head.id, almaIn.client, boIn.client)
     withServer(dir): port =>
       val bo = Client(port)
       assert(bo.signIn(boId, bosPhone).isInstanceOf[ToClient.SignedIn])
@@ -129,20 +129,20 @@ class SnalloServerSuite extends munit.FunSuite:
 
   directories.test("linkWorksOnce: a used link does not let anyone in, also after a restart"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    withServer(dir)(port => Client(port).accept(code, TestDevice()))
+    withServer(dir)(port => Client(port).accept(code, TestClient()))
     withServer(dir): port =>
-      val (eve, device) = (Client(port), TestDevice())
-      val answer = eve.ask(ToServer.AcceptInvite(code, device.key, device.sign(eve.challenge())))
+      val (eve, client) = (Client(port), TestClient())
+      val answer = eve.ask(ToServer.AcceptInvite(code, client.key, client.sign(eve.challenge())))
       assertEquals(answer, ToClient.Failed(Reason.BadInvite, None))
 
-  directories.test("strangerIsRefused: a device without an accepted key can neither read nor write, nor listen"): dir =>
+  directories.test("strangerIsRefused: a client without an accepted key can neither read nor write, nor listen"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
       val (alma, eve) = (Client(port), Client(port))
-      val family = alma.accept(code, TestDevice()).channels.head.id
+      val family = alma.accept(code, TestClient()).channels.head.id
       assertEquals(eve.ask(ToServer.ReadLatest(family, 10)), ToClient.Failed(Reason.NotSignedIn, None))
-      assertEquals(eve.ask(post(family, "1", "hi")), ToClient.Failed(Reason.NotSignedIn, Some(SendId("1"))))
-      alma.ask(post(family, "1", "secret"))
+      assertEquals(eve.ask(snall(family, "1", "hi")), ToClient.Failed(Reason.NotSignedIn, Some(SendId("1"))))
+      alma.ask(snall(family, "1", "secret"))
       assert(eve.isSilent)
 
   directories.test("strangerIsRefused: a web page from another place cannot connect"): dir =>
@@ -154,13 +154,13 @@ class SnalloServerSuite extends munit.FunSuite:
           case e: WebSocketHandshakeException => assertEquals(e.getResponse.statusCode, 403)
           case other => fail(s"unexpected: $other")
 
-  directories.test("the longest allowed message gets through, and nonsense and too much text do no harm"): dir =>
+  directories.test("the longest allowed snall gets through, and nonsense and too much text do no harm"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
       val alma = Client(port)
-      val family = alma.accept(code, TestDevice()).channels.head.id
+      val family = alma.accept(code, TestClient()).channels.head.id
       for (longest, i) <- Seq("a", "中", "\u0001").map(_ * Protocol.MaxTextLength).zipWithIndex do
-        assertEquals(texts(alma.ask(post(family, s"$i", longest))), Seq(longest))
+        assertEquals(texts(alma.ask(snall(family, s"$i", longest))), Seq(longest))
       for bad <- Seq("", "hello", "null", """{"type":"Dance"}""", "[" * 10000) do
         alma.sendRaw(bad)
         assertEquals(alma.next(), ToClient.Failed(Reason.BadMessage, None))
@@ -170,43 +170,43 @@ class SnalloServerSuite extends munit.FunSuite:
       val mallory = Client(port)
       mallory.socket.sendBinary(ByteBuffer.wrap(Array[Byte](1, 2, 3)), true)
       assertEquals(mallory.nextRaw(), "closed")
-      assertEquals(texts(alma.ask(post(family, "last", "still here"))), Seq("still here"))
+      assertEquals(texts(alma.ask(snall(family, "last", "still here"))), Seq("still here"))
 
-  directories.test("a quiet member stays connected, but someone who does not sign in is disconnected"): dir =>
+  directories.test("a quiet Snallian stays connected, but someone who does not sign in is disconnected"): dir =>
     val code = inviteAdmin(dir, "Alma")
     val quick = SnalloServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000), signIn = Duration.ofMillis(800))
     withServer(dir, quick): port =>
       val (alma, eve) = (Client(port), Client(port))
-      val family = alma.accept(code, TestDevice()).channels.head.id
+      val family = alma.accept(code, TestClient()).channels.head.id
       assertEquals(eve.nextRaw(), "closed")
       Thread.sleep(2500)
-      assertEquals(texts(alma.ask(post(family, "1", "still here"))), Seq("still here"))
+      assertEquals(texts(alma.ask(snall(family, "1", "still here"))), Seq("still here"))
 
   directories.test("a signed-in client that no longer answers is disconnected"): dir =>
     val code = inviteAdmin(dir, "Alma")
     val quick = SnalloServer.Limits(tick = Duration.ofMillis(200), idle = Duration.ofMillis(1000))
     withServer(dir, quick): port =>
       val alma = Client(port)
-      alma.accept(code, TestDevice())
+      alma.accept(code, TestClient())
       alma.isListening = false // it may still answer one ping
       Thread.sleep(2500)
       alma.isListening = true
       alma.socket.request(1)
       assertEquals(alma.nextRaw(), "closed")
 
-  directories.test("smallFootprint: a member who asks for much but does not read the answers gets no more of them"): dir =>
+  directories.test("smallFootprint: a Snallian who asks for much but does not read the answers gets no more of them"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
       val alma = Client(port)
-      val device = TestDevice()
-      val in = alma.accept(code, device)
+      val client = TestClient()
+      val in = alma.accept(code, client)
       val family = in.channels.head.id
-      for i <- 1 to Protocol.MaxNbrOfItems do alma.ask(post(family, s"$i", "中" * Protocol.MaxTextLength))
+      for i <- 1 to Protocol.MaxNbrOfItems do alma.ask(snall(family, s"$i", "中" * Protocol.MaxTextLength))
       def usedMemory(): Long = { System.gc(); Runtime.getRuntime.totalMemory - Runtime.getRuntime.freeMemory }
       val before = usedMemory()
       val greedy = Client(port)
       val code2 = invite(alma, "Bo")
-      greedy.accept(code2, TestDevice())
+      greedy.accept(code2, TestClient())
       greedy.isListening = false
       for _ <- 1 to 300 do greedy.send(ToServer.ReadLatest(family, Protocol.MaxNbrOfItems))
       Thread.sleep(1000)
@@ -225,7 +225,7 @@ class SnalloServerSuite extends munit.FunSuite:
       greedy.foreach(_.challenge())
       // What the client says itself comes first, and what the proxy adds comes last.
       assertEquals(status(Client(port, from = Some("198.51.100.7, 192.0.2.1"))), 429)
-      Client(port, from = Some("198.51.100.7")).accept(code, TestDevice())
+      Client(port, from = Some("198.51.100.7")).accept(code, TestClient())
       greedy.head.socket.abort()
       TestBrowser.waitUntil("there is room again"):
         try { Client(port, from = Some("192.0.2.1")).challenge(); true } catch case _: ExecutionException => false
@@ -234,39 +234,39 @@ class SnalloServerSuite extends munit.FunSuite:
     val code = inviteAdmin(dir, "Alma")
     withServer(dir, SnalloServer.Limits(failuresPerPlace = 3, failurePeriod = Duration.ofSeconds(2))): port =>
       val from = Some("2001:db8:1:2::1")
-      val (inside, eve, device) = (Client(port, from = from), Client(port, from = from), TestDevice())
-      inside.accept(code, TestDevice())
+      val (inside, eve, client) = (Client(port, from = from), Client(port, from = from), TestClient())
+      inside.accept(code, TestClient())
       for _ <- 1 to 3 do
-        val answer = eve.ask(ToServer.AcceptInvite(InviteCode("guess"), device.key, device.sign(eve.challenge())))
+        val answer = eve.ask(ToServer.AcceptInvite(InviteCode("guess"), client.key, client.sign(eve.challenge())))
         assertEquals(answer, ToClient.Failed(Reason.BadInvite, None))
       assertEquals(eve.nextRaw(), "closed")
       assertEquals(status(Client(port, from = Some("2001:db8:1:2:ffff::9"))), 429) // the same home
       Client(port, from = Some("2001:db8:1:3::1")).challenge()
-      assert(inside.ask(ToServer.Invite("Bo")).isInstanceOf[ToClient.Invited]) // a member who is in stays in
+      assert(inside.ask(ToServer.Invite("Bo")).isInstanceOf[ToClient.Invited]) // a Snallian who is in stays in
       Thread.sleep(2100)
       Client(port, from = from).challenge()
 
   directories.test("familyChannel: many clients that write at the same time all get everything, in the same order"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    val (nbrOfClients, nbrOfMessages) = (10, 20)
+    val (nbrOfClients, nbrOfSnalls) = (10, 20)
     withServer(dir): port =>
       val alma = Client(port)
-      val family = alma.accept(code, TestDevice()).channels.head.id
+      val family = alma.accept(code, TestClient()).channels.head.id
       val clients = (1 to nbrOfClients).map: i =>
         val client = Client(port)
-        client.accept(invite(alma, s"Member $i"), TestDevice())
-        alma.next() // told about the new member
+        client.accept(invite(alma, s"Snallian $i"), TestClient())
+        alma.next() // told about the new Snallian
         client
       val writers = clients.zipWithIndex.map: (client, i) =>
-        Concurrent.run(s"writer $i")((1 to nbrOfMessages).foreach(j => client.send(post(family, s"$j", s"$i-$j"))))
+        Concurrent.run(s"writer $i")((1 to nbrOfSnalls).foreach(j => client.send(snall(family, s"$j", s"$i-$j"))))
       writers.foreach(_.join())
       val seen = clients.map: client =>
         Iterator.continually(client.next()).collect { case e: ToClient.Entries => e }
-          .take(nbrOfClients * nbrOfMessages).flatMap(_.entries).toVector
-      assertEquals(seen.head.map(_.nr.value), (1L to nbrOfClients * nbrOfMessages).toVector)
+          .take(nbrOfClients * nbrOfSnalls).flatMap(_.entries).toVector
+      assertEquals(seen.head.map(_.nr.value), (1L to nbrOfClients * nbrOfSnalls).toVector)
       seen.foreach(s => assertEquals(s, seen.head))
 
-  directories.test("savedHistory: if a message cannot be saved, nobody is told that it was, and the server gives up"): dir =>
+  directories.test("savedHistory: if a snall cannot be saved, nobody is told that it was, and the server gives up"): dir =>
     val code = inviteAdmin(dir, "Alma")
     val eventStore = EventStore.open(dir).orFail
     val store = StateStore(eventStore)
@@ -276,65 +276,65 @@ class SnalloServerSuite extends munit.FunSuite:
     server.start()
     try
       val alma = Client(server.port)
-      val family = alma.accept(code, TestDevice()).channels.head.id
-      alma.ask(post(family, "1", "saved"))
+      val family = alma.accept(code, TestClient()).channels.head.id
+      alma.ask(snall(family, "1", "saved"))
       eventStore.close() // writing now fails
       Files.delete(dir.resolve("registry.jsonl"))
       Files.delete(dir.resolve(s"channel-${family.value}.jsonl"))
       Files.createDirectory(dir.resolve(s"channel-${family.value}.jsonl"))
-      alma.send(post(family, "2", "lost"))
+      alma.send(snall(family, "2", "lost"))
       gaveUp.waitUntilTrue()
       assert(alma.isSilent)
     finally server.stop()
 
-  directories.test("newPhone: a member who has lost the only phone is the same member on the new one"): dir =>
+  directories.test("newPhone: a Snallian who has lost the only phone is the same Snallian on the new one"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    val before = withServer(dir)(port => Client(port).accept(code, TestDevice()))
+    val before = withServer(dir)(port => Client(port).accept(code, TestClient()))
     val eventStore = EventStore.open(dir).orFail
     val admin = Admin(StateStore(eventStore), RealEnv)
-    val newCode = try admin.inviteDevice("Alma").orFail finally eventStore.close()
+    val newCode = try admin.inviteClient("Alma").orFail finally eventStore.close()
     withServer(dir): port =>
-      val after = Client(port).accept(newCode, TestDevice())
-      assertEquals(after.member, before.member)
-      assertEquals(after.members, before.members)
-      assertNotEquals(after.device, before.device)
+      val after = Client(port).accept(newCode, TestClient())
+      assertEquals(after.snallian, before.snallian)
+      assertEquals(after.snallians, before.snallians)
+      assertNotEquals(after.client, before.client)
 
-  directories.test("createAndRead: messages can be read as the latest, after and before a number"): dir =>
+  directories.test("createAndRead: snalls can be read as the latest, after and before a number"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
       val alma = Client(port)
-      val family = alma.accept(code, TestDevice()).channels.head.id
+      val family = alma.accept(code, TestClient()).channels.head.id
       assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 10))), Seq())
-      for i <- 1 to 5 do assertEquals(texts(alma.ask(post(family, s"$i", s"nr $i"))), Seq(s"nr $i"))
+      for i <- 1 to 5 do assertEquals(texts(alma.ask(snall(family, s"$i", s"nr $i"))), Seq(s"nr $i"))
       assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 2))), Seq("nr 4", "nr 5"))
       assertEquals(texts(alma.ask(ToServer.ReadAfter(family, EntryNr(1), 2))), Seq("nr 2", "nr 3"))
       assertEquals(texts(alma.ask(ToServer.ReadBefore(family, EntryNr(4), 2))), Seq("nr 2", "nr 3"))
       assertEquals(texts(alma.ask(ToServer.ReadBefore(family, EntryNr(1), 2))), Seq())
 
-  directories.test("sendAgainOnce: a message that is sent twice is saved once, also after a restart in between"): dir =>
+  directories.test("sendAgainOnce: a snall that is sent twice is saved once, also after a restart in between"): dir =>
     val code = inviteAdmin(dir, "Alma")
-    val phone = TestDevice()
-    val (family, device) = withServer(dir): port =>
+    val phone = TestClient()
+    val (family, client) = withServer(dir): port =>
       val alma = Client(port)
       val in = alma.accept(code, phone)
-      alma.ask(post(in.channels.head.id, "1", "Hej!"))
-      (in.channels.head.id, in.device)
+      alma.ask(snall(in.channels.head.id, "1", "Hej!"))
+      (in.channels.head.id, in.client)
     withServer(dir): port =>
       val alma = Client(port)
-      alma.signIn(device, phone)
-      assertEquals(texts(alma.ask(post(family, "1", "Hej!"))), Seq("Hej!"))
+      alma.signIn(client, phone)
+      assertEquals(texts(alma.ask(snall(family, "1", "Hej!"))), Seq("Hej!"))
       assertEquals(texts(alma.ask(ToServer.ReadLatest(family, 10))), Seq("Hej!"))
 
-  directories.test("addOwnDevice: a member adds a tablet, and both devices get new messages"): dir =>
+  directories.test("addOwnClient: a Snallian adds a tablet, and both clients get new snalls"): dir =>
     val code = inviteAdmin(dir, "Alma")
     withServer(dir): port =>
       val (phone, tablet) = (Client(port), Client(port))
-      val in = phone.accept(code, TestDevice())
-      val tabletCode = phone.ask(ToServer.InviteDevice(in.member)) match
+      val in = phone.accept(code, TestClient())
+      val tabletCode = phone.ask(ToServer.InviteClient(in.snallian)) match
         case ToClient.Invited("Alma", code) => code
         case other => fail(s"unexpected: $other")
-      assertEquals(tablet.accept(tabletCode, TestDevice()).member, in.member)
-      tablet.send(post(in.channels.head.id, "1", "from the tablet"))
+      assertEquals(tablet.accept(tabletCode, TestClient()).snallian, in.snallian)
+      tablet.send(snall(in.channels.head.id, "1", "from the tablet"))
       for client <- Seq(phone, tablet) do assertEquals(texts(client.next()), Seq("from the tablet"))
 
   directories.test("oneErrorStopsNoOne: an unexpected error disconnects one client, and the others notice nothing"): dir =>
@@ -346,12 +346,12 @@ class SnalloServerSuite extends munit.FunSuite:
       def newSecret() = if isBroken then throw IllegalStateException("a bug") else RealEnv.newSecret()
     withServer(dir, env = env, onUnexpected = e => problems :+= e): port =>
       val (alma, eve) = (Client(port), Client(port))
-      val family = alma.accept(code, TestDevice()).channels.head.id
+      val family = alma.accept(code, TestClient()).channels.head.id
       isBroken = true
       eve.send(ToServer.Hello(Protocol.Version))
       assertEquals(eve.nextRaw(), "closed")
       assertEquals(problems.map(_.getMessage), Vector("a bug"))
-      assertEquals(texts(alma.ask(post(family, "1", "still here"))), Seq("still here"))
+      assertEquals(texts(alma.ask(snall(family, "1", "still here"))), Seq("still here"))
       isBroken = false
       Client(port).challenge()
 

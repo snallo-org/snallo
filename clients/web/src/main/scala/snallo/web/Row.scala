@@ -8,7 +8,7 @@ import scala.scalajs.js.JSConverters.*
 /** Something that is shown in a channel, from the top and down. */
 enum Row:
   case Day(date: String)
-  /** @param isFirst if the previous message is from someone else, or from another day */
+  /** @param isFirst if the previous snall is from someone else, or from another day */
   case Written(nr: EntryNr, by: String, isOwn: Boolean, isFirst: Boolean, time: String, text: String)
   case Waiting(outgoing: Outgoing, isOnline: Boolean)
 
@@ -21,12 +21,12 @@ enum Row:
 object Row:
   def all(state: ClientState, channel: ChannelId, language: Language): Vector[Row] =
     val rows = Vector.newBuilder[Row]
-    var previous = Option.empty[(String, MemberId)]
-    for case Entry(nr, Event.Posted(by, at, _, Content.Plain(text))) <- state.history(channel).entries do
+    var previous = Option.empty[(String, SnallianId)]
+    for case Entry(nr, Event.Snalled(by, at, _, Content.Plain(text))) <- state.history(channel).entries do
       val date = new js.Date(at.value.toDouble)
       val day = dayFormats(language).format(date).asInstanceOf[String]
       if !previous.exists(_._1 == day) then rows += Day(day)
-      val name = state.member(by).fold(language.texts.unknown)(_.name)
+      val name = state.snallian(by).fold(language.texts.unknown)(_.name)
       rows += Written(nr, name, state.me.contains(by), !previous.contains((day, by)), timeFormat.format(date).asInstanceOf[String], text)
       previous = Some((day, by))
     rows ++= state.outbox.filter(_.channel == channel).map(Waiting(_, state.isOnline))

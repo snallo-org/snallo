@@ -5,18 +5,18 @@ import snallo.*
 class ClientCoreSuite extends munit.FunSuite:
   import ClientCore.*
 
-  private val (alma, bo) = (Member(MemberId("m1"), "Alma", None), Member(MemberId("m2"), "Bo", Some(MemberId("m1"))))
+  private val (alma, bo) = (Snallian(SnallianId("m1"), "Alma", None), Snallian(SnallianId("m2"), "Bo", Some(SnallianId("m1"))))
   private val family = Channel(ChannelId("c1"), "family")
   private val (code, otherCode) = (InviteCode("code"), InviteCode("other"))
-  private val device = DeviceId("d1")
+  private val client = ClientId("d1")
   private val challenge = Challenge("random")
-  private val signedIn = ToClient.SignedIn(alma.id, device, Seq(alma, bo), Seq(family))
-  private val saved = SavedAccess(code, Some(device))
+  private val signedIn = ToClient.SignedIn(alma.id, client, Seq(alma, bo), Seq(family))
+  private val saved = SavedAccess(code, Some(client))
 
-  private def posted(nr: Long, by: Member = bo, sendId: String = "x") =
-    Entry(EntryNr(nr), Event.Posted(by.id, Millis(nr), SendId(sendId), Content.Plain(s"nr $nr")))
+  private def snalled(nr: Long, by: Snallian = bo, sendId: String = "x") =
+    Entry(EntryNr(nr), Event.Snalled(by.id, Millis(nr), SendId(sendId), Content.Plain(s"nr $nr")))
   private def entries(nrs: Iterable[Int], lastNr: Int) =
-    ToClient.Entries(family.id, nrs.toSeq.map(posted(_)), EntryNr(lastNr))
+    ToClient.Entries(family.id, nrs.toSeq.map(snalled(_)), EntryNr(lastNr))
 
   /** A client where the test decides what time it is and what the server says. */
   private class Fixture:
@@ -37,7 +37,7 @@ class ClientCoreSuite extends munit.FunSuite:
       now += ms
       receive(Input.Tick)
 
-    /** From an open connection until the server has accepted the device. */
+    /** From an open connection until the server has accepted the client. */
     def signIn(): Vector[Effect] =
       assertEquals(receive(Input.Opened), Vector(Effect.Send(ToServer.Hello(Protocol.Version))))
       assertEquals(hear(ToClient.Welcome(Protocol.Version, challenge)), Vector(Effect.Sign(challenge)))
@@ -57,8 +57,8 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.state.access, Access.Invited(code))
     assertEquals(f.receive(Input.Join), Vector(Effect.CreateKey(code)))
     assertEquals(f.receive(Input.KeySaved(code)), Vector(Effect.Connect))
-    assertEquals(f.signIn(), Vector(Effect.SaveDevice(device), Effect.ForgetLink, Effect.Send(ToServer.ReadLatest(family.id, PageSize))))
-    assertEquals(f.state.access, Access.Joined(device))
+    assertEquals(f.signIn(), Vector(Effect.SaveClient(client), Effect.ForgetLink, Effect.Send(ToServer.ReadLatest(family.id, PageSize))))
+    assertEquals(f.state.access, Access.Joined(client))
     assert(f.state.isOnline && f.state.isAdmin)
 
   test("inviteLink: if the answer never comes, the same code and key are used again, also after a restart"):
@@ -87,7 +87,7 @@ class ClientCoreSuite extends munit.FunSuite:
     f.receive(Input.Started(Some(SavedAccess(code, None)), Some(otherCode)))
     assertEquals(f.state.access, Access.Invited(otherCode))
 
-  test("deviceKey: a device that has joined does not use up a link that is meant for someone else"):
+  test("clientKey: a client that has joined does not use up a link that is meant for someone else"):
     val f = Fixture()
     f.receive(Input.Started(Some(saved), Some(otherCode)))
     f.signIn()
@@ -97,12 +97,12 @@ class ClientCoreSuite extends munit.FunSuite:
     again.signIn()
     assertEquals(again.state.notice, None)
 
-  test("deviceKey: a device that the server does not know can join with a new link"):
+  test("clientKey: a client that the server does not know can join with a new link"):
     val f = Fixture()
     f.receive(Input.Started(Some(saved), Some(otherCode)))
     f.receive(Input.Opened)
     f.hear(ToClient.Welcome(Protocol.Version, challenge))
-    f.hear(ToClient.Failed(Reason.UnknownDevice, None))
+    f.hear(ToClient.Failed(Reason.UnknownClient, None))
     assertEquals(f.state.access, Access.Invited(otherCode))
 
   test("a signature that comes too late is not sent"):
@@ -113,13 +113,13 @@ class ClientCoreSuite extends munit.FunSuite:
     f.receive(Input.Closed)
     assertEquals(f.receive(Input.Signed(challenge, PublicKey("key"), Signature("s"))), Vector.empty)
 
-  test("familyChannel: a message waits until the server has confirmed it"):
+  test("familyChannel: a snall waits until the server has confirmed it"):
     val f = online()
-    assertEquals(f.write("1"), Vector(ToServer.Post(family.id, SendId("1"), Content.Plain("text 1"))))
+    assertEquals(f.write("1"), Vector(ToServer.Snall(family.id, SendId("1"), Content.Plain("text 1"))))
     assertEquals(f.state.outbox.map(_.sendId.value), Vector("1"))
-    f.hear(ToClient.Entries(family.id, Seq(posted(1, by = bo, sendId = "1")), EntryNr(1))) // the same id, but from Bo
+    f.hear(ToClient.Entries(family.id, Seq(snalled(1, by = bo, sendId = "1")), EntryNr(1))) // the same id, but from Bo
     assertEquals(f.state.outbox.size, 1)
-    f.hear(ToClient.Entries(family.id, Seq(posted(2, by = alma, sendId = "1")), EntryNr(2)))
+    f.hear(ToClient.Entries(family.id, Seq(snalled(2, by = alma, sendId = "1")), EntryNr(2)))
     assertEquals(f.state.outbox, Vector.empty)
     assertEquals(f.nrs, Vector(1L, 2L))
 
@@ -129,9 +129,9 @@ class ClientCoreSuite extends munit.FunSuite:
     f.receive(Input.Closed)
     assertEquals(f.write("2"), Vector.empty)
     assertEquals(f.after(1000), Vector(Effect.Connect))
-    assertEquals(f.sent(f.signIn()).collect { case ToServer.Post(_, id, _) => id.value }, Vector("1", "2"))
+    assertEquals(f.sent(f.signIn()).collect { case ToServer.Snall(_, id, _) => id.value }, Vector("1", "2"))
 
-  test("familyChannel: a refused message is not sent again, and can be removed"):
+  test("familyChannel: a refused snall is not sent again, and can be removed"):
     val f = online()
     f.write("1")
     f.receive(Input.Discard(SendId("1")))
@@ -140,7 +140,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.state.outbox.map(_.problem), Vector(Some(Reason.BadMessage)))
     f.receive(Input.Closed)
     f.after(1000)
-    assertEquals(f.sent(f.signIn()).collect { case p: ToServer.Post => p }, Vector.empty)
+    assertEquals(f.sent(f.signIn()).collect { case p: ToServer.Snall => p }, Vector.empty)
     f.receive(Input.Discard(SendId("1")))
     assertEquals(f.state.outbox, Vector.empty)
 
@@ -154,7 +154,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.sent(f.hear(entries(211 to 301, 301))), Vector.empty)
     assertEquals(f.nrs, (1L to 301L).toVector)
 
-  test("savedHistory: earlier entries are fetched when the member asks for them"):
+  test("savedHistory: earlier entries are fetched when the Snallian asks for them"):
     val f = online(lastNr = 120)
     assertEquals(f.nrs, (71L to 120L).toVector)
     assert(f.state.history(family.id).hasEarlier)
@@ -171,7 +171,7 @@ class ClientCoreSuite extends munit.FunSuite:
     f.hear(entries(1 to 5, 5))
     assertEquals(f.nrs, (1L to 5L).toVector)
 
-  test("the client waits longer for each failed attempt, but tries at once when the device wakes up"):
+  test("the client waits longer for each failed attempt, but tries at once when the phone wakes up"):
     val f = online()
     f.receive(Input.Closed)
     val delays = (1 to 7).map: _ =>
@@ -198,7 +198,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.after(AnswerTimeout * 3), Vector.empty)
     assertEquals(f.after(1), Vector(Effect.Disconnect))
 
-  test("an attempt that was going on when the device fell asleep is started over when it wakes up"):
+  test("an attempt that was going on when the phone fell asleep is started over when it wakes up"):
     val f = online()
     f.receive(Input.Closed)
     f.after(1000)
@@ -207,17 +207,17 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.receive(Input.WokeUp), Vector(Effect.Disconnect, Effect.Connect))
     assertEquals(f.after(1000), Vector.empty)
 
-  test("sendAgainSafely: what was not sent before the page was closed is sent the next time, but not as another member"):
+  test("sendAgainSafely: what was not sent before the page was closed is sent the next time, but not as another Snallian"):
     val unsent = Vector(Outgoing(family.id, SendId("1"), Content.Plain("hi")))
     val f = Fixture()
     f.receive(Input.Started(Some(saved), None, unsent))
-    assertEquals(f.sent(f.signIn()).collect { case ToServer.Post(_, id, _) => id.value }, Vector("1"))
+    assertEquals(f.sent(f.signIn()).collect { case ToServer.Snall(_, id, _) => id.value }, Vector("1"))
     val other = Fixture()
     other.receive(Input.Started(None, Some(code), unsent))
     other.receive(Input.KeySaved(code))
     assertEquals(other.state.outbox, Vector.empty)
 
-  test("inviteLink: a member is told if the connection is lost before the invitation has come"):
+  test("inviteLink: a Snallian is told if the connection is lost before the invitation has come"):
     val f = online()
     f.receive(Input.Invite("Cai"))
     assertEquals(f.receive(Input.Invite("Cai")), Vector.empty) // one at a time
@@ -225,7 +225,7 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.state.notice, Some(Notice.NoAnswer))
     assert(!f.state.isInviting)
 
-  test("deviceKey: if the key on the device does not work, a new link can be used"):
+  test("clientKey: if the key on the client does not work, a new link can be used"):
     for (link, expected) <- Seq(Some(otherCode) -> Access.Invited(otherCode), None -> Access.Refused(Reason.BadSignature)) do
       val f = Fixture()
       f.receive(Input.Started(Some(saved), link))
@@ -281,12 +281,12 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.state.access, Access.Refused(Reason.WrongVersion))
     assertEquals(f.after(100_000), Vector.empty)
 
-  test("whatever happens to the network, every message ends up once in every client, in the same order"):
+  test("whatever happens to the network, every snall ends up once in every client, in the same order"):
     for seed <- 1 to 300 do
       val random = java.util.Random(seed)
       val nbrOfClients = 3
       val clients = Vector.fill(nbrOfClients)(Fixture())
-      val members = Vector.tabulate(nbrOfClients)(i => Member(MemberId(s"m$i"), s"Member $i", None))
+      val snallians = Vector.tabulate(nbrOfClients)(i => Snallian(SnallianId(s"m$i"), s"Snallian $i", None))
       var log = EventLog()
       // Messages on their way in each direction. Losing a connection empties both.
       val toServer = Array.fill(nbrOfClients)(Vector.empty[ToServer])
@@ -312,11 +312,11 @@ class ClientCoreSuite extends munit.FunSuite:
           case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge))
           case _: ToServer.SignIn =>
             isSignedIn(i) = true
-            answer(ToClient.SignedIn(members(i).id, device, members, Seq(family)))
-          case ToServer.Post(_, sendId, content) => log.findPosted(members(i).id, sendId) match
+            answer(ToClient.SignedIn(snallians(i).id, client, snallians, Seq(family)))
+          case ToServer.Snall(_, sendId, content) => log.findSnall(snallians(i).id, sendId) match
             case Some(entry) => read(Vector(entry))
             case None =>
-              val (longer, entry) = log.add(Event.Posted(members(i).id, Millis(0), sendId, content))
+              val (longer, entry) = log.add(Event.Snalled(snallians(i).id, Millis(0), sendId, content))
               log = longer
               for j <- 0 until nbrOfClients if isSignedIn(j) do
                 toClient(j) :+= ToClient.Entries(family.id, Seq(entry), log.lastNr)

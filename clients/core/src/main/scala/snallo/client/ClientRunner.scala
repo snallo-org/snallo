@@ -8,15 +8,15 @@ import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.util.{Failure, Success}
 
-/** The key of this device, and what is saved together with it. */
-case class Saved(key: DeviceKey, access: SavedAccess)
+/** The key of this client, and what is saved together with it. */
+case class Saved(key: ClientKey, access: SavedAccess)
 
 /** Where a client keeps its key: a web browser and a terminal do it in different ways. */
-trait DeviceStore:
+trait ClientStore:
   def load(): Future[Option[Saved]]
   /** Replaces what was saved before. It is safely saved when the Future is completed. */
   def save(saved: Saved): Future[Unit]
-  /** Messages that have been written but not confirmed, in the order they were written. */
+  /** Snalls that have been written but not confirmed, in the order they were written. */
   def loadUnsent(): Vector[Outgoing]
   def addUnsent(outgoing: Outgoing): Unit
   def removeUnsent(sendId: SendId): Unit
@@ -27,7 +27,7 @@ trait DeviceStore:
   * @param onChange     called every time the state has changed
   * @param onForgetLink called when the link that was opened is not needed any more
   */
-class Client(address: String, store: DeviceStore, onChange: ClientState => Unit, onForgetLink: () => Unit):
+class ClientRunner(address: String, store: ClientStore, onChange: ClientState => Unit, onForgetLink: () => Unit):
   private var state = ClientState()
   private var socket = Option.empty[dom.WebSocket]
   private var saved = Option.empty[Saved]
@@ -76,14 +76,14 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
     case Effect.CreateKey(code) =>
       store.load().flatMap: found =>
         // Another tab may have joined in the meantime, or be about to with the same link. Its key must not be replaced.
-        val isInUse = found.exists(f => f.access.device.isDefined || f.access.code == code)
+        val isInUse = found.exists(f => f.access.client.isDefined || f.access.code == code)
         if isInUse && found.map(_.access) != saved.map(_.access) then
           saved = found
           Future.successful(Input.Started(found.map(_.access), Some(code)))
         else
           for
-            key <- DeviceKey.create()
-            next = Saved(key, SavedAccess(code, device = None))
+            key <- ClientKey.create()
+            next = Saved(key, SavedAccess(code, client = None))
             _   <- store.save(next)
           yield
             saved = Some(next)
@@ -94,12 +94,12 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
           report("The key could not be saved", e)
           receive(Input.KeyNotSaved)
 
-    case Effect.SaveDevice(device) =>
+    case Effect.SaveClient(client) =>
       for old <- saved do
-        val next = old.copy(access = old.access.copy(device = Some(device)))
+        val next = old.copy(access = old.access.copy(client = Some(client)))
         saved = Some(next)
-        // If it fails, the device joins again with the same key the next time, which is allowed.
-        store.save(next).failed.foreach(report("The device could not be saved", _))
+        // If it fails, the client joins again with the same key the next time, which is allowed.
+        store.save(next).failed.foreach(report("The client could not be saved", _))
 
     case Effect.ForgetLink => onForgetLink()
 
@@ -120,5 +120,5 @@ class Client(address: String, store: DeviceStore, onChange: ClientState => Unit,
     socket = None
     old.foreach(_.close())
 
-  /** For the developer. Never contains what members have written. */
+  /** For the developer. Never contains what Snallians have written. */
   private def report(what: String, e: Throwable): Unit = dom.console.error(s"$what: ${e.getMessage}")

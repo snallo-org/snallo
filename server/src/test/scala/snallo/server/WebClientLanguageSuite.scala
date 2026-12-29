@@ -10,8 +10,8 @@ class WebClientLanguageSuite extends BrowserSuite:
     def language(tab: browser.Tab) = tab.eval("document.documentElement.lang").str
     val link = server.adminLink("Alma")
     server.start()
-    val device = browser.newDevice(390, 844, isPhone = true, languages = "sv-SE,sv,en")
-    val alma = device.open(link)
+    val client = browser.newClient(390, 844, isPhone = true, languages = "sv-SE,sv,en")
+    val alma = client.open(link)
     alma.waitForText("Välkommen till snallo")
     assertEquals(language(alma), "sv")
     alma.savePicture("join-narrow-swedish")
@@ -51,14 +51,14 @@ class WebClientLanguageSuite extends BrowserSuite:
     assertEquals(alma.eval("document.querySelector('textarea').value").str, "ett utkast")
     assertEquals(alma.eval("localStorage.getItem('snallo.language')"), ujson.Null)
 
-    val stranger = browser.newDevice(390, 844, languages = "fr-FR,fr").open(s"http://localhost:${server.port}/")
+    val stranger = browser.newClient(390, 844, languages = "fr-FR,fr").open(s"http://localhost:${server.port}/")
     stranger.waitForText("You need an invitation") // we have no French
 
   browserTest("narrowAndWide: everything fits in Swedish too, and so do the settings"): f =>
     import f.*
     val link = server.adminLink("Alma")
     server.start()
-    val alma = join(browser.newDevice(1280, 800, languages = "sv-SE,sv"), link, connected = "Ansluten")
+    val alma = join(browser.newClient(1280, 800, languages = "sv-SE,sv"), link, connected = "Ansluten")
     say(alma, "En vanlig mening som är lite längre, så att den behöver flera rader på en telefon. " * 3)
     waitForTexts(alma, ("En vanlig mening som är lite längre, så att den behöver flera rader på en telefon. " * 3).trim)
     def showAll(name: String, isNarrow: Boolean): Unit =

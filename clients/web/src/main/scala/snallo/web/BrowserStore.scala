@@ -2,16 +2,18 @@ package snallo.web
 
 import snallo.*
 import snallo.Json.given
-import snallo.client.{DeviceKey, DeviceStore, Outgoing, Saved, SavedAccess}
+import snallo.client.{ClientKey, ClientStore, Outgoing, Saved, SavedAccess}
 import org.scalajs.dom
 import scala.concurrent.{Future, Promise}
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 
 /** Keeps the key in IndexedDB, which can store a private key without showing it to anyone. */
-object BrowserStore extends DeviceStore:
+object BrowserStore extends ClientStore:
   private val DatabaseName = "snallo"
-  private val StoreName = "device"
+  /** Increase it when the content changes, and take care of what older versions have saved in `open`. */
+  private val DatabaseVersion = 2
+  private val StoreName = "client"
   private val OnlyOne = "this"
 
   def load(): Future[Option[Saved]] =
@@ -21,10 +23,10 @@ object BrowserStore extends DeviceStore:
     yield
       db.close()
       Option(found.asInstanceOf[js.Dynamic]).filterNot(js.isUndefined).filterNot(r => js.isUndefined(r.pair)).map: record =>
-        val device = record.device.asInstanceOf[js.UndefOr[String]].toOption
+        val client = record.client.asInstanceOf[js.UndefOr[String]].toOption
         Saved(
-          DeviceKey(record.pair, PublicKey(record.publicKey.asInstanceOf[String])),
-          SavedAccess(InviteCode(record.code.asInstanceOf[String]), device.map(DeviceId(_))),
+          ClientKey(record.pair, PublicKey(record.publicKey.asInstanceOf[String])),
+          SavedAccess(InviteCode(record.code.asInstanceOf[String]), client.map(ClientId(_))),
         )
 
   def save(saved: Saved): Future[Unit] =
@@ -33,7 +35,7 @@ object BrowserStore extends DeviceStore:
       publicKey = saved.key.publicKey.value,
       code = saved.access.code.value,
     )
-    saved.access.device.foreach(d => record.updateDynamic("device")(d.value))
+    saved.access.client.foreach(d => record.updateDynamic("client")(d.value))
     open().flatMap: db =>
       val isDone = Promise[Unit]()
       val transaction = db.transaction(StoreName, dom.IDBTransactionMode.readwrite)
@@ -44,7 +46,7 @@ object BrowserStore extends DeviceStore:
 
   private val UnsentStart = "snallo.unsent."
 
-  // One item for each message, so that two tabs do not overwrite the messages of each other.
+  // One item for each snall, so that two tabs do not overwrite the snalls of each other.
   def loadUnsent(): Vector[Outgoing] =
     val storage = dom.window.localStorage
     val found =
@@ -53,15 +55,15 @@ object BrowserStore extends DeviceStore:
         key  <- Option(storage.key(i)) if key.startsWith(UnsentStart)
         text <- Option(storage.getItem(key))
         (at, json) = text.span(_ != ' ')
-        case ToServer.Post(channel, sendId, content) <- Json.decode[ToServer](json)
+        case ToServer.Snall(channel, sendId, content) <- Json.decode[ToServer](json)
       yield (at.toDoubleOption.getOrElse(0.0), Outgoing(channel, sendId, content))
     found.sortBy(_._1).map(_._2)
 
   def addUnsent(outgoing: Outgoing): Unit =
-    val post: ToServer = ToServer.Post(outgoing.channel, outgoing.sendId, outgoing.content)
-    // With parts of milliseconds, so that messages that are written quickly also keep their order.
+    val snall: ToServer = ToServer.Snall(outgoing.channel, outgoing.sendId, outgoing.content)
+    // With parts of milliseconds, so that snalls that are written quickly also keep their order.
     val at = dom.window.performance.asInstanceOf[js.Dynamic].timeOrigin.asInstanceOf[Double] + dom.window.performance.now()
-    store(UnsentStart + outgoing.sendId.value, s"$at ${Json.encode(post)}")
+    store(UnsentStart + outgoing.sendId.value, s"$at ${Json.encode(snall)}")
 
   def removeUnsent(sendId: SendId): Unit = dom.window.localStorage.removeItem(UnsentStart + sendId.value)
 
@@ -87,8 +89,12 @@ object BrowserStore extends DeviceStore:
     catch case _: js.JavaScriptException => ()
 
   private def open(): Future[dom.IDBDatabase] = Future.unit.flatMap: _ =>
-    val opened = dom.window.indexedDB.get.open(DatabaseName, 1)
-    opened.onupgradeneeded = _ => opened.result.createObjectStore(StoreName)
+    val opened = dom.window.indexedDB.get.open(DatabaseName, DatabaseVersion)
+    opened.onupgradeneeded = _ =>
+      // What version 1 saved is of no use, since the server of that time is gone with all its data.
+      val old = opened.result.objectStoreNames
+      (0 until old.length).map(old(_)).foreach(opened.result.deleteObjectStore)
+      opened.result.createObjectStore(StoreName)
     answer(opened)
 
   private def answer[A](request: dom.IDBRequest[?, A]): Future[A] =

@@ -12,8 +12,8 @@ object Json extends upickle.AttributeTagged:
   private def text(w: Wrapped[String]): ReadWriter[w.Type] = readwriter[String].bimap(_.value, w(_))
   private def number(w: Wrapped[Long]): ReadWriter[w.Type] = readwriter[Long].bimap(_.value, w(_))
 
-  given ReadWriter[MemberId]   = text(MemberId)
-  given ReadWriter[DeviceId]   = text(DeviceId)
+  given ReadWriter[SnallianId] = text(SnallianId)
+  given ReadWriter[ClientId]   = text(ClientId)
   given ReadWriter[ChannelId]  = text(ChannelId)
   given ReadWriter[InviteCode] = text(InviteCode)
   given ReadWriter[PublicKey]  = text(PublicKey)
@@ -23,7 +23,7 @@ object Json extends upickle.AttributeTagged:
   given ReadWriter[EntryNr]    = number(EntryNr)
   given ReadWriter[Millis]     = number(Millis)
 
-  given ReadWriter[Member]   = ReadWriter.derived
+  given ReadWriter[Snallian] = ReadWriter.derived
   given ReadWriter[Channel]  = ReadWriter.derived
   given ReadWriter[Content]  = ReadWriter.derived
   given ReadWriter[Event]    = ReadWriter.derived

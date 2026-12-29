@@ -7,7 +7,7 @@ import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 
 /** Has a key and signs in the same way as a web browser does. */
-class TestDevice(curve: String = "secp256r1"):
+class TestClient(curve: String = "secp256r1"):
   private val keys =
     val generator = KeyPairGenerator.getInstance("EC")
     generator.initialize(ECGenParameterSpec(curve))

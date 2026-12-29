@@ -21,18 +21,18 @@ class StoreSuite extends munit.FunSuite:
     try use(store) finally store.close()
 
   private val at = Millis(1798041600000L)
-  private val alma = Member(MemberId("m1"), "Åsa 😀", invitedBy = None)
+  private val alma = Snallian(SnallianId("m1"), "Åsa 😀", invitedBy = None)
   private val channel = Channel(ChannelId("c1"), "family")
-  private val phone = Device(DeviceId("d1"), alma.id, PublicKey("k1"))
+  private val phone = Client(ClientId("d1"), alma.id, PublicKey("k1"))
   private val changes = Vector(
     Change.ChannelCreated(channel, at),
-    Change.InviteCreated("h1", InviteFor.NewMember(alma.name, None), at),
-    Change.MemberJoined("h1", alma, phone, at),
-    Change.InviteCreated("h2", InviteFor.NewDevice(alma.id), at),
-    Change.DeviceJoined("h2", Device(DeviceId("d2"), alma.id, PublicKey("k2")), at),
+    Change.InviteCreated("h1", InviteFor.NewSnallian(alma.name, None), at),
+    Change.SnallianJoined("h1", alma, phone, at),
+    Change.InviteCreated("h2", InviteFor.NewClient(alma.id), at),
+    Change.ClientJoined("h2", Client(ClientId("d2"), alma.id, PublicKey("k2")), at),
   )
   private def entry(nr: Int) =
-    Entry(EntryNr(nr), Event.Posted(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))
+    Entry(EntryNr(nr), Event.Snalled(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))
 
   dirs.test("savedHistory: everything is back after a restart"): dir =>
     val entries = (1 to 3).map(entry).toVector
@@ -44,7 +44,7 @@ class StoreSuite extends munit.FunSuite:
     withStore(dir): store =>
       val state = StateStore(store).load().orFail
       assertEquals(state.registry, changes.foldLeft(Registry())(_.updated(_)))
-      assertEquals(state.registry.devices.size, 2)
+      assertEquals(state.registry.clients.size, 2)
       assertEquals(state.registry.openInvites.size, 0)
       assertEquals(state.logs, Map(channel.id -> EventLog(entries)))
 

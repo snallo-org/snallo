@@ -3,12 +3,12 @@ package snallo.server
 /** What is shown, and where it ends up on the screen. */
 class WebClientLayoutSuite extends BrowserSuite:
 
-  browserTest("savedHistory: a long history opens at the end, and earlier messages can be shown without jumping"): f =>
+  browserTest("savedHistory: a long history opens at the end, and earlier snalls can be shown without jumping"): f =>
     import f.*
     val link = server.adminLink("Alma")
     server.start()
-    val device = browser.newDevice(390, 700, isPhone = true)
-    val alma = join(device, link)
+    val client = browser.newClient(390, 700, isPhone = true)
+    val alma = join(client, link)
     def distance = alma.eval("(() => { const l = document.querySelector('.log'); return l.scrollHeight - l.scrollTop - l.clientHeight })()").num
     say(alma, "nr 1")
     waitForTexts(alma, "nr 1")
@@ -24,7 +24,7 @@ class WebClientLayoutSuite extends BrowserSuite:
     alma.waitForText("nr 130")
     alma.reload()
     alma.waitForText("nr 130")
-    alma.waitFor("document.querySelectorAll('.message').length == 50")
+    alma.waitFor("document.querySelectorAll('.snall').length == 50")
     TestBrowser.waitUntil("the log is at the end")(distance < 2)
 
     alma.click("textarea")
@@ -36,17 +36,17 @@ class WebClientLayoutSuite extends BrowserSuite:
 
     alma.eval("document.querySelector('.log').scrollTop = 0")
     TestBrowser.waitUntil("the page has noticed")(distance > 500)
-    val topBefore = alma.eval("[...document.querySelectorAll('.message')].find(e => e.textContent.includes('nr 81')).getBoundingClientRect().y").num
+    val topBefore = alma.eval("[...document.querySelectorAll('.snall')].find(e => e.textContent.includes('nr 81')).getBoundingClientRect().y").num
     alma.click(".earlier")
-    alma.waitFor("document.querySelectorAll('.message').length == 100")
+    alma.waitFor("document.querySelectorAll('.snall').length == 100")
     Thread.sleep(300)
-    val topAfter = alma.eval("[...document.querySelectorAll('.message')].find(e => e.textContent.includes('nr 81')).getBoundingClientRect().y").num
+    val topAfter = alma.eval("[...document.querySelectorAll('.snall')].find(e => e.textContent.includes('nr 81')).getBoundingClientRect().y").num
     assert((topAfter - topBefore).abs < 60, s"$topBefore $topAfter")
 
-    // A new message does not disturb someone who is reading earlier ones.
-    val bo = join(browser.newDevice(1280, 800), { alma.click(".show-members"); val l = invite(alma, "Bo"); alma.click(".show-members"); l })
+    // A new snall does not disturb someone who is reading earlier ones.
+    val bo = join(browser.newClient(1280, 800), { alma.click(".show-members"); val l = invite(alma, "Bo"); alma.click(".show-members"); l })
     say(bo, "nytt")
-    alma.waitForText("New messages")
+    alma.waitForText("New snalls")
     assert(distance > 500)
     alma.savePicture("earlier-narrow")
     alma.click(".newer")
@@ -60,11 +60,11 @@ class WebClientLayoutSuite extends BrowserSuite:
     import f.*
     val link = server.adminLink("Alma")
     server.start()
-    val alma = join(browser.newDevice(1280, 800), link)
+    val alma = join(browser.newClient(1280, 800), link)
     say(alma, "https://example.org/" + "long" * 60)
     say(alma, "En vanlig mening som är lite längre, så att den behöver flera rader på en telefon. " * 3)
     say(alma, "مرحبا بالعالم")
-    alma.waitFor("document.querySelectorAll('.message:not(.waiting)').length == 3")
+    alma.waitFor("document.querySelectorAll('.snall:not(.waiting)').length == 3")
     alma.write("textarea", "en\nrad\ntill")
     for (name, width, height) <- Seq(("tiny", 320, 480), ("phone", 390, 844), ("tablet", 820, 1180), ("wide", 1600, 900)) do
       alma.resize(width, height)

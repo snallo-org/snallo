@@ -3,7 +3,7 @@ package snallo.web
 import com.raquo.laminar.api.L.*
 import org.scalajs.dom
 
-/** What the user has chosen on this device. */
+/** What the user has chosen in this client. */
 object Settings:
   /** The languages of the web browser, with the best one first. */
   val preferred: Seq[String] = dom.window.navigator.languages.toSeq

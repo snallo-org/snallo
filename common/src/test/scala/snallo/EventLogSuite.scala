@@ -2,14 +2,14 @@ package snallo
 
 class EventLogSuite extends munit.FunSuite:
 
-  private val alma = MemberId("m1")
-  private val bo   = MemberId("m2")
+  private val alma = SnallianId("m1")
+  private val bo   = SnallianId("m2")
 
-  private def posted(by: MemberId, sendId: String, text: String): Event =
-    Event.Posted(by, Millis(0), SendId(sendId), Content.Plain(text))
+  private def snalled(by: SnallianId, sendId: String, text: String): Event =
+    Event.Snalled(by, Millis(0), SendId(sendId), Content.Plain(text))
 
   private val log =
-    Seq(posted(alma, "a1", "one"), posted(bo, "b1", "two"), posted(alma, "a2", "three"))
+    Seq(snalled(alma, "a1", "one"), snalled(bo, "b1", "two"), snalled(alma, "a2", "three"))
       .foldLeft(EventLog())((log, event) => log.add(event)._1)
 
   private def nrs(entries: Vector[Entry]): Vector[Long] = entries.map(_.nr.value)
@@ -46,11 +46,11 @@ class EventLogSuite extends munit.FunSuite:
       assertEquals(log.latest(n) ++ log.after(EntryNr(0), n) ++ log.before(EntryNr(3), n), Vector.empty)
 
   test("savedHistory: a client never gets more than the server allows"):
-    val long = (1 to Protocol.MaxNbrOfItems + 50).foldLeft(EventLog())((log, i) => log.add(posted(bo, s"b$i", "x"))._1)
+    val long = (1 to Protocol.MaxNbrOfItems + 50).foldLeft(EventLog())((log, i) => log.add(snalled(bo, s"b$i", "x"))._1)
     assertEquals(long.latest(Int.MaxValue).size, Protocol.MaxNbrOfItems)
     assertEquals(long.after(EntryNr(0), Int.MaxValue).size, Protocol.MaxNbrOfItems)
     assertEquals(long.before(long.lastNr, Int.MaxValue).size, Protocol.MaxNbrOfItems)
 
-  test("familyChannel: a message that is sent again is found, also when another member has used the same sendId"):
-    assertEquals(log.findPosted(alma, SendId("a1")).map(_.nr), Some(EntryNr(1)))
-    assertEquals(log.findPosted(bo, SendId("a1")), None)
+  test("familyChannel: a snall that is sent again is found, also when another Snallian has used the same sendId"):
+    assertEquals(log.findSnall(alma, SendId("a1")).map(_.nr), Some(EntryNr(1)))
+    assertEquals(log.findSnall(bo, SendId("a1")), None)

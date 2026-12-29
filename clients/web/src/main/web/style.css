@@ -112,21 +112,21 @@ input, textarea {
 .log > :first-child { margin-top: auto; }
 .earlier, .empty { align-self: center; }
 .day { align-self: center; margin: .75rem 0 .25rem; color: var(--muted); font-size: .85rem; }
-.message {
+.snall {
   align-self: flex-start;
   max-width: min(85%, 36rem);
   padding: .45rem .75rem;
   border-radius: .9rem;
   background: var(--surface);
 }
-.message.own { align-self: flex-end; background: var(--own); }
-.message.first { margin-top: .5rem; }
-.message .by { font-weight: 600; font-size: .85rem; color: var(--accent); overflow-wrap: anywhere; }
-.message .text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
-.message .time { color: var(--muted); font-size: .75rem; text-align: end; }
-.message.waiting { opacity: .7; }
-.message.refused { opacity: 1; border: 1px solid var(--problem); }
-.message.refused .time { color: var(--problem); }
+.snall.own { align-self: flex-end; background: var(--own); }
+.snall.first { margin-top: .5rem; }
+.snall .by { font-weight: 600; font-size: .85rem; color: var(--accent); overflow-wrap: anywhere; }
+.snall .text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+.snall .time { color: var(--muted); font-size: .75rem; text-align: end; }
+.snall.waiting { opacity: .7; }
+.snall.refused { opacity: 1; border: 1px solid var(--problem); }
+.snall.refused .time { color: var(--problem); }
 .newer { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + .5rem); box-shadow: 0 2px 8px #0003; }
 .too-long { position: absolute; bottom: 100%; left: 0; right: 0; padding: .4rem 1rem; background: var(--surface); color: var(--problem); text-align: center; }
 .write {

@@ -2,7 +2,7 @@ package snallo
 
 class ValidateSuite extends munit.FunSuite:
 
-  test("familyChannel: empty and too long messages are not valid"):
+  test("familyChannel: empty and too long snalls are not valid"):
     assert(Validate.isContentOk(Content.Plain("Hej!")))
     assert(Validate.isContentOk(Content.Plain("a" * Protocol.MaxTextLength)))
     assert(!Validate.isContentOk(Content.Plain("a" * (Protocol.MaxTextLength + 1))))

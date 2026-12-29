@@ -26,20 +26,20 @@ class Admin(store: StateStore, env: Env):
     for
       _     <- Either.cond(Validate.isNameOk(name), (), s"This name cannot be used: $name")
       state <- store.load()
-    yield invite(state, InviteFor.NewMember(name, invitedBy = None))
+    yield invite(state, InviteFor.NewSnallian(name, invitedBy = None))
 
-  /** An invitation for a new device, for example when the member has lost the only one. */
-  def inviteDevice(nameOrId: String): Either[String, InviteCode] =
+  /** An invitation for a new client, for example when the Snallian has lost the only one. */
+  def inviteClient(nameOrId: String): Either[String, InviteCode] =
     for
-      state  <- store.load()
-      member <- find(nameOrId, state.registry.members.values.toSeq)
-    yield invite(state, InviteFor.NewDevice(member.id))
+      state    <- store.load()
+      snallian <- find(nameOrId, state.registry.snallians.values.toSeq)
+    yield invite(state, InviteFor.NewClient(snallian.id))
 
-  private def find(nameOrId: String, members: Seq[Member]): Either[String, Member] =
-    members.filter(m => m.name == nameOrId || m.id.value == nameOrId) match
-      case Seq(member) => Right(member)
-      case Seq()       => Left(s"No member is called $nameOrId. Members: ${members.map(_.name).sorted.mkString(", ")}")
-      case several     => Left(s"Several members are called $nameOrId. Use one of these: ${several.map(_.id.value).mkString(", ")}")
+  private def find(nameOrId: String, snallians: Seq[Snallian]): Either[String, Snallian] =
+    snallians.filter(m => m.name == nameOrId || m.id.value == nameOrId) match
+      case Seq(snallian) => Right(snallian)
+      case Seq()         => Left(s"No Snallian is called $nameOrId. There are: ${snallians.map(_.name).sorted.mkString(", ")}")
+      case several       => Left(s"Several Snallians are called $nameOrId. Use one of these: ${several.map(_.id.value).mkString(", ")}")
 
   private def invite(state: State, inviteFor: InviteFor): InviteCode =
     val (_, effects, code) = core.invite(state, inviteFor)
