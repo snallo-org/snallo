@@ -49,7 +49,7 @@ The table at [snallo.org](https://snallo.org/#words) is for users, and the code 
   A **top branch**, such as `/friends`, is given to a Snallian by those who run snallo.
 - `Bookmark`: how far a Snallian has read in a leaf. What comes after it is **unread**. A snall is read when it is shown in the window that the user is using. Never tell others where it is.
 - `Path`: where a leaf is. `Tree` has the rules for what a path means, such as who can see what is there. A leaf is referred to by its
-  `LeafId` and not by its path, so that it can be moved some day.
+  `LeafId` and not by its path, since a channel can get another name, and a direct channel has one path for each of the two.
 - **Userid**: unique, part of paths, and never changed or used again. The name of a Snallian is what others see, and need not be unique.
 - **Snall**: what someone has written in a channel. A **message** is what clients and servers send to each other, see `Protocol.scala`.
 
@@ -58,6 +58,11 @@ The table at [snallo.org](https://snallo.org/#words) is for users, and the code 
 - We use the newest stable Scala (Scala Next, not LTS), as decided by the founder. Bugs in it are reported to the Scala community.
 - `sbt --client` keeps sbt running and makes each command faster. If `build.sbt` has an error, a `reload` waits for an answer
   for ever: use `</dev/null` and `timeout`.
+- To run the tests of the server faster, compile with `sbt --client "server/Test/compile; server/copyResources"`, get the class path with
+  `sbt --client "export server/Test/fullClasspath"`, and run the suites at the same time, in the directory `server`:
+  `java --sun-misc-unsafe-memory-access=allow -cp <class path> org.junit.runner.JUnitCore snallo.server.CoreSuite`. `WebClientSuite` is the
+  slowest, so give it a process of its own. If a server cannot bind its port, two suites chose the same one: run that suite again.
+- `sbt "commonJVM/test; commonJS/test; clientCore/test; clientWeb/test"` stops at the first project with a failure.
 - Look at the pictures in `server/target/pictures` after a change to the web client. Tests do not see if it is ugly.
 - In a class with a parameter named `language`, `import language.x` does not compile: Scala takes it for a language import.
 - Chrome without a window has no pointing device, so `(pointer: fine)` is false there.

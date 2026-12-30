@@ -50,8 +50,9 @@ someone has committed since; read `git log` too.
 
 ## Next
 
-1. The founder wants to invite a group of friends on 2026-12-30. What is needed
-   is deployed. The mail to them remains. Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
+1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. Everything built is deployed. Help them first
+   if something does not work. The founder has not yet tried direct messages and changing the name of a channel in the deployed version.
+   Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
    roles that an owner gives names to (`namedRoles`). After that: accounts for people without an invitation, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`.
@@ -76,7 +77,8 @@ someone has committed since; read `git log` too.
 
 - Notifications when snallo is not open, and marking a snall as unread.
 - The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
-- A channel cannot be renamed, moved or deleted, and a member cannot leave or be removed.
+- A channel cannot be moved to another branch or deleted, and a member cannot leave or be removed. A snall cannot be deleted.
+- Help under the gear for putting snallo on the home screen, with advice for the web browser that is used. An iPhone never lets a page ask.
 - A visual language, and a better logo and icon.
 - Dialogs in the web client do not keep the keyboard focus inside.
 - Withdrawing a client that has been lost or stolen.
