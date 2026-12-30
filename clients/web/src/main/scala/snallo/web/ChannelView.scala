@@ -146,8 +146,8 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
       )
 
     case note: Row.Note =>
-      val by = row.map { case n: Row.Note => n.by; case _ => note.by }.distinct
-      div(cls := "day note", child.text <-- by.map(by => s"${note.time} ${texts.moved(by, note.from, note.to)}"))
+      // A name can become known later.
+      div(cls := "day note", child.text <-- row.map { case n: Row.Note => n.text; case _ => note.text }.distinct)
 
     case Row.Waiting(outgoing, _) =>
       val text = outgoing.content match

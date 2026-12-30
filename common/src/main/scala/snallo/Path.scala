@@ -71,7 +71,7 @@ object Tree:
 
   private val Me = "me"
 
-  /** Kept free in the branch of each Snallian, for direct messages. Nothing is here yet. */
+  /** The branch of each Snallian where the channels for direct messages are. */
   private val Direct = "dm"
 
   def home(userId: UserId): Path = Snallians / userId.value
@@ -80,6 +80,18 @@ object Tree:
   def me(userId: UserId): Path = home(userId) / Me
 
   def isMe(path: Path): Boolean = path.branch.branch == Snallians && path.name == Me
+
+  /** Where a Snallian finds the channel for direct messages with another. The other one finds the same channel at `fromOtherSide`. */
+  def direct(self: UserId, other: UserId): Path = home(self) / Direct / other.value
+
+  def isDirect(path: Path): Boolean = path.names match
+    case Vector(top, _, Direct, _) => Path(top) == Snallians
+    case _                         => false
+
+  /** From /snallian/alma/dm/bo to /snallian/bo/dm/alma. */
+  def fromOtherSide(path: Path): Path = path.names match
+    case Vector(top, self, dm, other) => Path(Vector(top, other, dm, self))
+    case _                            => path
 
   def audience(path: Path): Audience =
     if path.isIn(Snallo) then Audience.Everyone else if isMe(path) then Audience.OnlyMe else Audience.Members

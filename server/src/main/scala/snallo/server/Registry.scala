@@ -53,6 +53,14 @@ enum Change:
   /** Also when it gets a new owner. */
   case TopBranchGiven(branch: Path, owner: SnallianId, at: Millis)
   case TopBranchTakenBack(branch: Path, at: Millis)
+  case DirectAsked(question: DirectQuestion, at: Millis)
+  case DirectAccepted(question: DirectQuestion, leaf: Leaf, at: Millis)
+  /** The one who asked is never told. */
+  case DirectDeclined(question: DirectQuestion, at: Millis)
+
+/** Someone asks another Snallian if they can snall each other directly. */
+case class DirectQuestion(from: SnallianId, to: SnallianId):
+  def reversed: DirectQuestion = DirectQuestion(to, from)
 
 case class TopBranch(owner: SnallianId, since: Millis)
 
@@ -66,6 +74,8 @@ case class Registry(
   usedInvites: Map[String, Set[ClientId]] = Map.empty, // only those that let a client in
   topBranches: Map[Path, TopBranch] = Map.empty,       // only those that someone has been given
   leaves: Map[LeafId, Leaf] = Map.empty,
+  directQuestions: Set[DirectQuestion] = Set.empty,    // not answered yet
+  declinedQuestions: Set[DirectQuestion] = Set.empty,
 ):
   import Change.*
 
@@ -85,6 +95,11 @@ case class Registry(
     case InviteClosed(codeHash, _)         => copy(openInvites = openInvites - codeHash)
     case TopBranchGiven(branch, owner, at) => copy(topBranches = topBranches + (branch -> TopBranch(owner, at)))
     case TopBranchTakenBack(branch, _)     => copy(topBranches = topBranches - branch)
+    case DirectAsked(q, _) => copy(directQuestions = directQuestions + q)
+    case DirectAccepted(q, leaf, _) =>
+      val both = Set(q, q.reversed)
+      copy(directQuestions = directQuestions -- both, declinedQuestions = declinedQuestions -- both).withLeaf(leaf)
+    case DirectDeclined(q, _) => copy(directQuestions = directQuestions - q, declinedQuestions = declinedQuestions + q)
 
   /** An invitation for one person cannot be used again. One for a group is kept, also when it is full. */
   private def withUsed(codeHash: String): Registry = openInvites.get(codeHash) match
@@ -112,9 +127,23 @@ case class Registry(
   /** Also if the leaf was there before, so that an old link never leads to something else. */
   def leafAt(path: Path): Option[Leaf] = leaves.values.find(_.hasBeenAt(path))
 
-  /** In an order that is always the same. */
+  /** In an order that is always the same, and with the paths that this Snallian has to them. */
   def leavesSeenBy(snallian: SnallianId): Seq[Leaf] =
-    leaves.values.filter(_.canBeSeenBy(snallian)).toSeq.sortBy(_.path.text)
+    leaves.values.filter(_.canBeSeenBy(snallian)).map(seenBy(snallian, _)).toSeq.sortBy(_.path.text)
+
+  def seenBy(snallian: SnallianId, leaf: Leaf): Leaf = snallians.get(snallian).fold(leaf)(s => leaf.seenBy(s.userId))
+
+  /** The channel for direct messages between these two. */
+  def directLeaf(one: SnallianId, other: SnallianId): Option[Leaf] =
+    leaves.values.find(l => l.isDirect && l.members.toSet == Set(one, other))
+
+  /** Those who wait for an answer from this Snallian. */
+  def askedBy(snallian: SnallianId): Seq[SnallianId] =
+    directQuestions.toSeq.filter(_.to == snallian).map(_.from).sortBy(_.value)
+
+  /** Those who have not said yes to this Snallian. It must not be possible to see who has said no. */
+  def hasAsked(snallian: SnallianId): Seq[SnallianId] =
+    (directQuestions ++ declinedQuestions).toSeq.filter(_.from == snallian).map(_.to).sortBy(_.value)
 
   /** The link for a group to join this leaf, with the hash of its code. */
   def groupInvite(leaf: LeafId): Option[(String, OpenInvite)] =

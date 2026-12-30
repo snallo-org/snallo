@@ -6,7 +6,7 @@ import com.raquo.laminar.api.L.{Input as _, *}
 import scala.scalajs.js
 
 /** Who can see the leaf that is shown, and who the user is. */
-class MembersPanel(state: Signal[ClientState], language: Language, tell: Input => Unit):
+class MembersPanel(state: Signal[ClientState], language: Language, direct: DirectMessages, tell: Input => Unit):
   private val texts = language.texts
   private val leaf = state.map(_.leaf).distinct
   private val canInvite = state.map(_.canAskForInvitation).distinct
@@ -30,13 +30,17 @@ class MembersPanel(state: Signal[ClientState], language: Language, tell: Input =
   private def list: HtmlElement =
     val shown = state.map: s =>
       s.leaf.toVector.flatMap: leaf =>
-        leaf.members.flatMap(s.snallian).sortBy(_.name.toLowerCase).map(m => (m, s.me.contains(m.id), leaf.owner.contains(m.id)))
+        leaf.members.flatMap(s.snallian).sortBy(_.name.toLowerCase)
+          .map(m => (m, s.me.contains(m.id), leaf.owner.contains(m.id), !s.me.contains(m.id) && !leaf.isDirect))
     .distinct
-    ul(children <-- shown.map(_.map: (member, isMe, isOwner) =>
+    ul(children <-- shown.map(_.map: (member, isMe, isOwner, canGoDirect) =>
       val remarks = Seq(Option.when(isMe)(texts.you), Option.when(isOwner)(texts.owner)).flatten
       li(
-        span(member.name + (if remarks.isEmpty then "" else remarks.mkString(" (", ", ", ")"))),
-        span(cls := "muted", member.userId.value),
+        div(
+          span(member.name + (if remarks.isEmpty then "" else remarks.mkString(" (", ", ", ")"))),
+          span(cls := "muted", member.userId.value),
+        ),
+        Option.when(canGoDirect)(child <-- direct.snallButton(member)),
       )
     ))
 

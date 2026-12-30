@@ -25,6 +25,8 @@ case class ClientState(
   checkedUserId: Option[CheckedUserId] = None,
   inviting: Option[Invitee] = None,      // waiting for the server to create an invitation
   groupInvites: Map[LeafId, GroupInvite] = Map.empty, // only in leaves where this Snallian can invite
+  directToMe: Vector[SnallianId] = Vector.empty,   // they have asked about direct messages, and wait for an answer
+  directFromMe: Vector[SnallianId] = Vector.empty, // they have not said yes yet
   invitation: Option[Invitation] = None,
   canMail: Boolean = false,              // the server can send mail
   mail: Option[String] = None,           // the confirmed address of this Snallian
@@ -66,6 +68,22 @@ case class ClientState(
   /** If this Snallian owns the leaf, and still has the branch that it is in. */
   def canRename(leaf: Leaf): Boolean = me.exists(leaf.canInvite) && branches.contains(leaf.path.branch)
 
+  /** How it is with direct messages between this Snallian and another. */
+  def direct(other: SnallianId): Direct =
+    leaves.find(l => l.isDirect && l.members.contains(other)) match
+      case Some(leaf)                          => Direct.Linked(leaf.path)
+      case None if directToMe.contains(other)   => Direct.WaitsForMe
+      case None if directFromMe.contains(other) => Direct.WaitsForOther
+      case None                                => Direct.NotAsked
+
+  /** Someone who can be asked about direct messages at the place where the user wants to be. */
+  def directAtPlace: Option[Snallian] =
+    for
+      path  <- place if leaf.isEmpty && Tree.isDirect(path)
+      self  <- self if path.isIn(Tree.home(self.userId))
+      other <- snallians.find(s => s.userId.value == path.name && s.id != self.id)
+    yield other
+
   def history(leaf: LeafId): History = histories.getOrElse(leaf, History())
 
   def bookmark(leaf: LeafId): EntryNr = bookmarks.getOrElse(leaf, EntryNr(0))
@@ -76,6 +94,10 @@ case class ClientState(
 
   /** In another leaf than the one that is shown. */
   def hasUnreadElsewhere: Boolean = leaves.exists(l => !leaf.exists(_.id == l.id) && nbrOfUnread(l.id) > 0)
+
+enum Direct:
+  case NotAsked, WaitsForMe, WaitsForOther
+  case Linked(path: Path)
 
 /** The clients of this Snallian, also this one.
   * @param latest when the newest one was added

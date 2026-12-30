@@ -26,6 +26,7 @@ class StoreSuite extends munit.FunSuite:
   private def leaf(id: String, path: String, owner: Snallian) =
     Leaf(LeafId(id), snallo.Path.read(path).get, LeafType.Channel, Some(owner.id), Seq(owner.id))
   private val (channel, me, bosMe) = (leaf("c1", "/snallian/asa/family", alma), leaf("c2", "/snallian/asa/me", alma), leaf("c3", "/snallian/bo/me", bo))
+  private val direct = Leaf(LeafId("c4"), Tree.direct(bo.userId, alma.userId), LeafType.Channel, None, Seq(bo.id, alma.id))
   private val phone = Client(ClientId("d1"), alma.id, PublicKey("k1"))
   private val changes = Vector(
     Change.InviteCreated("h1", InviteFor.Person(alma.name, None, None), at),
@@ -43,9 +44,14 @@ class StoreSuite extends munit.FunSuite:
     Change.TopBranchGiven(snallo.Path("others"), bo.id, at),
     Change.TopBranchTakenBack(snallo.Path("others"), at),
     Change.LeafMoved(channel.id, snallo.Path.read("/snallian/asa/cousins").get, at),
+    Change.DirectAsked(DirectQuestion(alma.id, bo.id), at),
+    Change.DirectDeclined(DirectQuestion(alma.id, bo.id), at),
+    Change.DirectAsked(DirectQuestion(bo.id, alma.id), at),
+    Change.DirectAccepted(DirectQuestion(bo.id, alma.id), direct, at),
   )
   private def entry(nr: Int) =
     Entry(EntryNr(nr), Event.Snalled(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))
+  private val saidYes = Entry(EntryNr(1), Event.SaidYes(alma.id, at))
   private val moved = Entry(EntryNr(3), Event.Moved(alma.id, at, snallo.Path("a"), snallo.Path("b")))
 
   dirs.test("savedHistory: everything is back after a restart"): dir =>
@@ -55,6 +61,7 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(states.load(), Right(State()))
       changes.foreach(states.save)
       entries.foreach(states.save(channel.id, _))
+      states.save(direct.id, saidYes)
       for (leaf, nr) <- Seq(channel.id -> 1, channel.id -> 2, me.id -> 7, LeafId("gone") -> 1) do
         states.save(BookmarkMoved(alma.id, leaf, EntryNr(nr)))
     withStore(dir): store =>
@@ -65,7 +72,7 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(state.registry.leaves(channel.id).earlierPaths, Seq(channel.path))
       assertEquals(state.registry.openInvites.size, 0)
       assertEquals(state.bookmarks, Map(alma.id -> Map(channel.id -> EntryNr(2), me.id -> EntryNr(0)))) // not further than there is
-      assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog()))
+      assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog(), direct.id -> EventLog(Vector(saidYes))))
 
   dirs.test("mailAddress: an address that is removed or replaced does not stay on the disk"): dir =>
     val (alma, bo) = (SnallianId("m1"), SnallianId("m2"))

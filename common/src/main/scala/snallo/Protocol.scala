@@ -19,6 +19,9 @@ object Protocol:
   /** How many other paths a leaf can have had. */
   val MaxNbrOfEarlierPaths = 20
 
+  /** How many a Snallian can have asked about direct messages without having got a yes. */
+  val MaxNbrOfDirectQuestions = 20
+
   /** How many can join with the same link. */
   val MaxNbrInGroup = 100
 
@@ -49,6 +52,8 @@ enum ToServer:
   case JoinLeaf(code: InviteCode)
   case CreateLeaf(path: Path, leafType: LeafType)
   case RenameLeaf(leaf: LeafId, name: String)
+  case AskDirect(snallian: SnallianId)
+  case AnswerDirect(snallian: SnallianId, isYes: Boolean)
   case Invite(leaf: LeafId, name: String)
   case InviteGroup(leaf: LeafId, maxNbrOfPeople: Int)
   case CloseGroupInvite(leaf: LeafId)
@@ -76,6 +81,7 @@ enum ToClient:
   case MailChanged(address: Option[String])
   case Introduced(snallians: Seq[Snallian])
   case LeafChanged(leaf: Leaf)
+  case DirectQuestions(toMe: Seq[SnallianId], fromMe: Seq[SnallianId])
   case Invited(name: String, code: InviteCode)
   case GroupInviteChanged(leaf: LeafId, invite: Option[GroupInvite])
   case Entries(leaf: LeafId, entries: Seq[Entry], lastNr: EntryNr)
@@ -93,4 +99,4 @@ enum InviteInfo:
   case ForClient(name: String)
 
 enum Reason:
-  case WrongVersion, BadInvite, BadUserId, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownLeaf, PathTaken, BadMailCode, TooManyMails, BadMessage
+  case WrongVersion, BadInvite, BadUserId, UnknownClient, BadSignature, NotSignedIn, NotAllowed, UnknownLeaf, PathTaken, TooManyQuestions, BadMailCode, TooManyMails, BadMessage

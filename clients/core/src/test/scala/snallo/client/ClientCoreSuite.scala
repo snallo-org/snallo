@@ -158,6 +158,42 @@ class ClientCoreSuite extends munit.FunSuite:
     invited.hear(ToClient.LeafChanged(renamed))
     assertEquals(invited.state.leaf, Some(renamed))
 
+  private val direct = Leaf(LeafId("c8"), Tree.direct(alma.userId, bo.userId), LeafType.Channel, None, Seq(bo.id, alma.id))
+
+  test("directMessage: the user asks once, and comes to the channel when choosing the same name after a yes"):
+    val f = online()
+    f.receive(Input.GoTo(Some(family.path)))
+    assertEquals(f.receive(Input.GoDirect(bo.id)), Vector(Effect.Send(ToServer.AskDirect(bo.id))))
+    f.hear(ToClient.DirectQuestions(Seq.empty, Seq(bo.id)))
+    assertEquals(f.state.direct(bo.id), Direct.WaitsForOther)
+    assertEquals(f.receive(Input.GoDirect(bo.id)), Vector.empty)
+    f.hear(ToClient.LeafChanged(direct))
+    f.hear(ToClient.DirectQuestions(Seq.empty, Seq.empty))
+    assertEquals(f.state.leaf, Some(family)) // the user may be writing something
+    assertEquals(f.receive(Input.GoDirect(bo.id)), Vector.empty)
+    assertEquals(f.state.leaf, Some(direct))
+
+  test("directMessage: the user who says yes comes to the channel, and a no changes nothing"):
+    for isYes <- Seq(true, false) do
+      val f = online()
+      f.receive(Input.GoTo(Some(family.path)))
+      f.hear(ToClient.DirectQuestions(Seq(bo.id), Seq.empty))
+      assertEquals(f.state.direct(bo.id), Direct.WaitsForMe)
+      assertEquals(f.receive(Input.AnswerDirect(bo.id, isYes)), Vector(Effect.Send(ToServer.AnswerDirect(bo.id, isYes))))
+      if isYes then f.hear(ToClient.LeafChanged(direct))
+      f.hear(ToClient.DirectQuestions(Seq.empty, Seq.empty))
+      assertEquals(f.state.leaf, Some(if isYes then direct else family))
+      assertEquals(f.state.awaited, None)
+
+  test("directMessage: at the address of a direct channel that is not there, the user can ask if the other is known"):
+    val f = online()
+    def candidate(path: String) = { f.receive(Input.GoTo(Path.read(path))); f.state.directAtPlace }
+    assertEquals(candidate("/snallian/alma/dm/bo"), Some(bo))
+    for path <- Seq("/snallian/alma/dm/eve", "/snallian/alma/dm/alma", "/snallian/bo/dm/alma", "/snallian/alma/family") do assertEquals(candidate(path), None, path)
+    f.state = f.state.copy(leaves = f.state.leaves :+ direct)
+    assertEquals(candidate("/snallian/alma/dm/bo"), None)
+    assertEquals(f.state.leaf, Some(direct))
+
   test("channelOwner: the user is told if a channel could not be created, or if it is not known"):
     val (refused, lost) = (online(), online())
     for f <- Seq(refused, lost) do f.receive(Input.CreateChannel(Tree.home(alma.userId) / "other"))

@@ -247,6 +247,103 @@ class CoreSuite extends munit.FunSuite:
     isFailed(f.answers(alma, ToServer.RenameLeaf(all, "mine")), NotAllowed)
     assertEquals(f.restored, f.state.registry)
 
+  private def to(c: ConnectionId, effects: Vector[Effect]) = effects.collect { case Send(`c`, m) => m }
+
+  test("directMessage: one asks and the other says yes, and they share a channel with one path each"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"), f.newSnallian("Eve"))
+    val (almasId, bosId) = (almaIn.snallian, boIn.snallian)
+    val asked = f.send(alma, ToServer.AskDirect(bosId))
+    assertEquals(to(alma, asked), Vector(ToClient.DirectQuestions(Seq.empty, Seq(bosId))))
+    assertEquals(to(bo, asked), Vector(ToClient.Introduced(Seq(Snallian(almasId, UserId("alma"), "Alma"))), ToClient.DirectQuestions(Seq(almasId), Seq.empty)))
+    assertEquals(f.state.registry.leavesSeenBy(bosId), f.state.registry.leavesSeenBy(bosId).filterNot(_.isDirect)) // nothing to write in yet
+    val answered = f.send(bo, ToServer.AnswerDirect(almasId, isYes = true))
+    def pathTo(c: ConnectionId) = to(c, answered).collect { case ToClient.LeafChanged(l) => l.path.text }
+    assertEquals((pathTo(alma), pathTo(bo)), (Vector("/snallian/alma/dm/bo"), Vector("/snallian/bo/dm/alma")))
+    for c <- Seq(alma, bo) do assert(to(c, answered).contains(ToClient.DirectQuestions(Seq.empty, Seq.empty)))
+    val leaf = f.state.registry.directLeaf(almasId, bosId).get
+    assertEquals(f.state.registry.directLeaf(bosId, almasId), Some(leaf))
+    assertEquals((f.state.bookmark(almasId, leaf.id), f.state.bookmark(bosId, leaf.id)), (EntryNr(0), EntryNr(1))) // she sees that there is an answer
+    for (c, i) <- Seq(alma, bo).zipWithIndex do
+      val told = f.send(c, snall(leaf.id, s"$i", "hi"))
+      for other <- Seq(alma, bo) do assert(to(other, told).exists { case _: ToClient.Entries => true; case _ => false })
+      assertEquals(to(eve, told), Vector.empty)
+    for (id, path) <- Seq(almasId -> "/snallian/alma/dm/bo", bosId -> "/snallian/bo/dm/alma") do
+      assertEquals(f.state.registry.leavesSeenBy(id).filter(_.isDirect).map(_.path.text), Seq(path))
+    assertEquals(to(eve, asked ++ answered), Vector.empty)
+    assertEquals(f.restored, f.state.registry)
+
+  test("directMessage: nobody else can see the channel, write in it, be invited to it or change it"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn), (eve, eveIn)) = (f.newSnallian("Alma"), f.newSnallian("Bo"), f.newSnallian("Eve"))
+    f.send(alma, ToServer.AskDirect(boIn.snallian))
+    f.send(bo, ToServer.AnswerDirect(almaIn.snallian, isYes = true))
+    val leaf = f.state.registry.directLeaf(almaIn.snallian, boIn.snallian).get.id
+    isFailed(f.answers(eve, snall(leaf, "1", "hi")), UnknownLeaf, Some(SendId("1")))
+    for m <- Seq(ToServer.ReadLatest(leaf, 10), ToServer.ReadAfter(leaf, EntryNr(0), 10), ToServer.ReadBefore(leaf, EntryNr(9), 10),
+      ToServer.MarkRead(leaf, EntryNr(1)), ToServer.Invite(leaf, "Eve"), ToServer.InviteGroup(leaf, 2), ToServer.RenameLeaf(leaf, "x"))
+    do isFailed(f.answers(eve, m), UnknownLeaf)
+    for c <- Seq(alma, bo); m <- Seq(ToServer.Invite(leaf, "Eve"), ToServer.InviteGroup(leaf, 2), ToServer.CloseGroupInvite(leaf), ToServer.RenameLeaf(leaf, "x"))
+    do isFailed(f.answers(c, m), NotAllowed)
+    // Not even someone who has the userid of one of them as the name of a channel, or who runs snallo.
+    for path <- Seq("/snallian/eve/dm", "/snallian/eve/dm/alma", "/snallian/alma/dm/bo", "/snallian/alma/dm/eve") do
+      isFailed(f.answers(eve, ToServer.CreateLeaf(Path.read(path).get, LeafType.Channel)), NotAllowed)
+    assertEquals(f.state.registry.leavesSeenBy(eveIn.snallian).filter(_.isDirect), Seq.empty)
+    assertEquals(f.state.registry.leaves(leaf).members, Seq(almaIn.snallian, boIn.snallian))
+
+  test("directMessage: the one who gets a no cannot see it, and cannot ask again, but the other can"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    val (almasId, bosId) = (almaIn.snallian, boIn.snallian)
+    val waiting = Vector(ToClient.DirectQuestions(Seq.empty, Seq(bosId)))
+    assertEquals(f.answers(alma, ToServer.AskDirect(bosId)), waiting)
+    assertEquals(f.answers(alma, ToServer.AskDirect(bosId)), waiting)
+    val declined = f.send(bo, ToServer.AnswerDirect(almasId, isYes = false))
+    assertEquals(to(alma, declined), Vector.empty)
+    assertEquals(to(bo, declined), Vector(ToClient.DirectQuestions(Seq.empty, Seq.empty)))
+    val again = f.send(alma, ToServer.AskDirect(bosId))
+    assertEquals((to(alma, again), to(bo, again)), (waiting, Vector.empty)) // just as before the answer
+    assertEquals(f.restored, f.state.registry)
+    // It is too late to say yes, but Bo can ask. Then it is a yes at once, just as if he had not answered before.
+    assertEquals(f.answers(bo, ToServer.AnswerDirect(almasId, isYes = true)), Vector(ToClient.DirectQuestions(Seq.empty, Seq.empty)))
+    assertEquals(f.state.registry.directLeaf(almasId, bosId), None)
+    val changed = f.send(bo, ToServer.AskDirect(almasId))
+    assertEquals(to(alma, changed).last, ToClient.DirectQuestions(Seq.empty, Seq.empty))
+    assert(f.state.registry.directLeaf(almasId, bosId).isDefined)
+    assertEquals(f.restored, f.state.registry)
+
+  test("directMessage: a question is still there after signing in again, and two who ask each other both mean yes"):
+    val f = Fixture()
+    val (alma, almaIn) = f.newSnallian("Alma")
+    val (bosKey, code) = (TestClient(), f.invite(InviteFor.Person("Bo", None, None)))
+    val (bo, boIn) = f.accept(code, bosKey, "Bo")
+    f.disconnect(bo)
+    f.send(alma, ToServer.AskDirect(boIn.snallian))
+    val back = f.connect()
+    val heard = f.answers(back, ToServer.SignIn(boIn.client, bosKey.sign(f.challenge(back))))
+    assert(heard.contains(ToClient.DirectQuestions(Seq(almaIn.snallian), Seq.empty)))
+    assertEquals(heard.collect { case in: ToClient.SignedIn => in.snallians.map(_.name) }, Vector(Seq("Alma", "Bo"))) // he has not met her before
+    val asked = f.send(back, ToServer.AskDirect(almaIn.snallian))
+    val leaves = f.state.registry.leaves.values.filter(_.isDirect)
+    assertEquals(leaves.size, 1)
+    for c <- Seq(alma, back) do assert(to(c, asked).exists { case ToClient.LeafChanged(l) => l.isDirect; case _ => false })
+    // Asking someone one already has a channel with leads there.
+    assertEquals(f.answers(back, ToServer.AskDirect(almaIn.snallian)).collect { case ToClient.LeafChanged(l) => l.path.text }, Vector("/snallian/bo/dm/alma"))
+    assertEquals(f.state.registry.leaves.values.count(_.isDirect), 1)
+
+  test("directMessage: there is a limit for questions without a yes, and nobody can ask themselves or a stranger"):
+    val f = Fixture()
+    val (alma, almaIn) = f.newSnallian("Alma")
+    for id <- Seq(almaIn.snallian, SnallianId("nobody")) do isFailed(f.answers(alma, ToServer.AskDirect(id)), NotAllowed)
+    val others = (0 to Protocol.MaxNbrOfDirectQuestions).map(i => f.newSnallian(s"Bo$i"))
+    for ((c, in), i) <- others.init.zipWithIndex do
+      assertEquals(f.answers(alma, ToServer.AskDirect(in.snallian)).size, 1)
+      if i % 2 == 0 then f.send(c, ToServer.AnswerDirect(almaIn.snallian, isYes = false)) // the limit does not tell who has said no
+    isFailed(f.answers(alma, ToServer.AskDirect(others.last._2.snallian)), TooManyQuestions)
+    f.send(others(1)._1, ToServer.AnswerDirect(almaIn.snallian, isYes = true))
+    assertEquals(f.answers(alma, ToServer.AskDirect(others.last._2.snallian)).size, 1)
+    assertEquals(f.restored, f.state.registry)
+
   test("chooseUserId: a taken or reserved userid gets a suggestion, and cannot be used"):
     val f = Fixture()
     val (_, _) = f.newSnallian("Alma")

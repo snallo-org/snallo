@@ -98,6 +98,20 @@ trait Texts:
   def groupLink: String
   def groupLinkHow(maxNbrOfPeople: Int): String
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String): String
+  def directMessages: String
+  def snallDirect: String
+  def snallDirectWith(name: String): String
+  def waitsForAnswer: String
+  def askDirect(name: String): String
+  def askDirectHow(name: String): String
+  def directPrivacy: String
+  def ask: String
+  def asksDirect(name: String, userId: String): String
+  def answerDirectHow(name: String): String
+  def yes: String
+  def noThanks: String
+  def saidYes(name: String): String
+  def notDirectYet(name: String): String
   def rename: String
   def renameHow: String
   def doRename: String
@@ -231,6 +245,20 @@ object EnglishTexts extends Texts:
     s"Send it only to the group, for example by mail. Up to $maxNbrOfPeople can join with it, within ${Protocol.InviteDays} days. Whoever has the link can get in, so do not put it on a web page. You can see it again and close it under Members."
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined of $maxNbrOfPeople have joined with the link. It works until $until."
+  val directMessages = "Direct messages"
+  val snallDirect    = "Snall"
+  def snallDirectWith(name: String) = s"Snall $name directly"
+  val waitsForAnswer = "No answer yet"
+  def askDirect(name: String)    = s"Ask $name if you can snall each other directly?"
+  def askDirectHow(name: String) = s"You get a channel for just the two of you if $name says yes. You can only ask once."
+  val directPrivacy  = "Nobody else can be invited to it. But it is not end-to-end encrypted yet: whoever runs the server can read it."
+  val ask            = "Ask"
+  def asksDirect(name: String, userId: String) = s"$name ($userId) wants to snall you directly."
+  def answerDirectHow(name: String) = s"If you say yes, you get a channel for just the two of you. Whoever runs the server can read it. If you say no, $name is not told."
+  val yes            = "Yes"
+  val noThanks       = "No, thanks"
+  def saidYes(name: String) = s"$name said yes. Now you can snall each other directly."
+  def notDirectYet(name: String) = s"You and $name do not snall each other directly yet."
   val rename        = "Name of the channel"
   val renameHow     = "If you change it, old links and addresses still work."
   val doRename      = "Change the name"
@@ -248,6 +276,7 @@ object EnglishTexts extends Texts:
     case Notice.LinkNotUsed => "You already use snallo in this web browser, so the link was not used. It still works for the person it is meant for."
     case Notice.NotDone(Reason.NotAllowed) => "You are not allowed to do that."
     case Notice.NotDone(Reason.PathTaken)  => "There is already something with that name."
+    case Notice.NotDone(Reason.TooManyQuestions) => "You are already waiting for answers from many. You can ask more when some of them have said yes."
     case Notice.NotDone(Reason.BadInvite)  => "This link cannot be used. It has already been used, it has been closed, it is too old, or it is not complete."
     case Notice.NewClient                  => "You now use snallo in one more client. If you did not add it, tell the one who runs snallo right away: someone else may have got in as you."
     case Notice.NoAnswer                   => "The connection was lost before it was done. Try again when you are connected."
@@ -380,6 +409,20 @@ object SwedishTexts extends Texts:
     s"Skicka den bara till gruppen, till exempel med mejl. Högst $maxNbrOfPeople kan gå med via den, inom ${Protocol.InviteDays} dagar. Den som har länken kommer in, så lägg inte ut den på en webbsida. Du kan se den igen och stänga den under Medlemmar."
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined av $maxNbrOfPeople har gått med via länken. Den fungerar till och med $until."
+  val directMessages = "Direktmeddelanden"
+  val snallDirect    = "Snalla"
+  def snallDirectWith(name: String) = s"Snalla direkt med $name"
+  val waitsForAnswer = "Inget svar än"
+  def askDirect(name: String)    = s"Fråga $name om ni kan snalla direkt med varandra?"
+  def askDirectHow(name: String) = s"Ni får en kanal för bara er två om $name säger ja. Du kan bara fråga en gång."
+  val directPrivacy  = "Ingen annan kan bjudas in dit. Men den är inte totalsträckskrypterad än: den som sköter servern kan läsa det ni skriver."
+  val ask            = "Fråga"
+  def asksDirect(name: String, userId: String) = s"$name ($userId) vill snalla direkt med dig."
+  def answerDirectHow(name: String) = s"Om du säger ja får ni en kanal för bara er två. Den som sköter servern kan läsa den. Om du säger nej får $name inte veta det."
+  val yes            = "Ja"
+  val noThanks       = "Nej tack"
+  def saidYes(name: String) = s"$name sa ja. Nu kan ni snalla direkt med varandra."
+  def notDirectYet(name: String) = s"Du och $name snallar inte direkt med varandra än."
   val rename        = "Kanalens namn"
   val renameHow     = "Om du byter namn fungerar gamla länkar och adresser fortfarande."
   val doRename      = "Byt namn"
@@ -397,6 +440,7 @@ object SwedishTexts extends Texts:
     case Notice.LinkNotUsed => "Du använder redan snallo i den här webbläsaren, så länken användes inte. Den fungerar fortfarande för den som ska ha den."
     case Notice.NotDone(Reason.NotAllowed) => "Det får du inte göra."
     case Notice.NotDone(Reason.PathTaken)  => "Det finns redan något med det namnet."
+    case Notice.NotDone(Reason.TooManyQuestions) => "Du väntar redan på svar från många. Du kan fråga fler när några av dem har sagt ja."
     case Notice.NotDone(Reason.BadInvite)  => "Länken går inte att använda. Den är redan använd, stängd, för gammal eller inte fullständig."
     case Notice.NewClient                  => "Nu använder du snallo i en klient till. Om det inte var du som lade till den, säg till den som sköter snallo direkt: någon annan kan ha kommit in som du."
     case Notice.NoAnswer                   => "Anslutningen bröts innan det var klart. Försök igen när du är ansluten."

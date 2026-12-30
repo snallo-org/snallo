@@ -56,6 +56,7 @@ object StateStore:
 
   given ReadWriter[Client]    = ReadWriter.derived
   given ReadWriter[InviteFor] = ReadWriter.derived
+  given ReadWriter[DirectQuestion] = ReadWriter.derived
   given ReadWriter[Change]    = ReadWriter.derived
   given ReadWriter[BookmarkMoved] = ReadWriter.derived
   given ReadWriter[MailAddress] = ReadWriter.derived

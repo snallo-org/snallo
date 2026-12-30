@@ -202,13 +202,15 @@ class Core(env: Env, canMail: Boolean = false):
   private def signedIn(state: State, from: ConnectionId, client: Client): Result =
     val leaves = state.registry.leavesSeenBy(client.snallian)
     // Only those that the Snallian meets somewhere.
-    val met = leaves.flatMap(l => l.members ++ (if l.isForEveryone then state.logs(l.id).writers else Set.empty)).toSet + client.snallian
+    val met = leaves.flatMap(l => l.members ++ (if l.isForEveryone then state.logs(l.id).writers else Set.empty)).toSet
+      ++ state.registry.askedBy(client.snallian) ++ state.registry.hasAsked(client.snallian) + client.snallian
     val bookmarks = leaves.map(l => Bookmark(l.id, state.bookmark(client.snallian, l.id)))
     val branches = state.registry.snallians.get(client.snallian).toSeq.flatMap(state.registry.branchesOf)
     val message = ToClient.SignedIn(client.snallian, client.id, snallians(state, met), branches, leaves, bookmarks)
     val groups = leaves.filter(_.canInvite(client.snallian)).flatMap(l => groupInvite(state, l.id).map(g => ToClient.GroupInviteChanged(l.id, Some(g))))
     val mail = state.mails.get(client.snallian).map(address => ToClient.MailChanged(Some(address)))
-    val all = Vector(message, ownClients(state, client.snallian)) ++ mail ++ groups
+    val questions = Some(directQuestions(state, client.snallian)).filter(_ != ToClient.DirectQuestions(Seq.empty, Seq.empty))
+    val all = Vector(message, ownClients(state, client.snallian)) ++ mail ++ questions ++ groups
     (withConnection(state, from, Connection(client = Some(client))), all.map(Send(from, _)))
 
   /** None if there is no link for a group, or if it is too old. */
@@ -231,7 +233,8 @@ class Core(env: Env, canMail: Boolean = false):
   /** Everyone who can see the leaf gets to know how it is now, and who the members are. */
   private def tellAbout(state: State, id: LeafId): Vector[Effect] =
     state.registry.leaves.get(id).toVector.flatMap: leaf =>
-      toAllWhoSee(state, leaf, ToClient.Introduced(snallians(state, leaf.members))) ++ toAllWhoSee(state, leaf, ToClient.LeafChanged(leaf))
+      toAllWhoSee(state, leaf, ToClient.Introduced(snallians(state, leaf.members))) ++
+        toEachWhoSees(state, leaf)(snallian => ToClient.LeafChanged(state.registry.seenBy(snallian, leaf)))
 
   private def afterSignIn(state: State, from: ConnectionId, snallian: SnallianId, message: ToServer): Result =
     import ToServer.*
@@ -282,6 +285,9 @@ class Core(env: Env, canMail: Boolean = false):
               val (next, written, entry) = write(moved, snallian, leafId, Event.Moved(snallian, now, old.path, renamed.path))
               val told = toAllWhoSee(next, renamed, ToClient.Entries(leafId, Seq(entry), entry.nr))
               (next, saved ++ written ++ tellAbout(next, leafId) ++ told)
+
+      case AskDirect(other)           => askDirect(state, from, DirectQuestion(snallian, other))
+      case AnswerDirect(other, isYes) => answerDirect(state, from, DirectQuestion(other, snallian), isYes)
 
       case Invite(leafId, name) =>
         orFailed(state, from):
@@ -338,6 +344,52 @@ class Core(env: Env, canMail: Boolean = false):
             val (next, moved) = moveBookmark(state, snallian, leaf, nr)
             if moved.nonEmpty then (next, moved)
             else (state, Vector(Send(from, ToClient.MarkedRead(leaf, state.bookmark(snallian, leaf)))))
+
+  private def directQuestions(state: State, snallian: SnallianId): ToClient =
+    ToClient.DirectQuestions(toMe = state.registry.askedBy(snallian), fromMe = state.registry.hasAsked(snallian))
+
+  private def askDirect(state: State, from: ConnectionId, question: DirectQuestion): Result =
+    val registry = state.registry
+    registry.directLeaf(question.from, question.to) match
+      case Some(leaf) => (state, Vector(Send(from, ToClient.LeafChanged(registry.seenBy(question.from, leaf)))))
+      // Both want to. It is also so if this Snallian has said no before: the other one could otherwise see that.
+      case None if registry.hasAsked(question.to).contains(question.from) => sayYes(state, question.reversed)
+      // The answer must be the same if the other has said no.
+      case None if registry.hasAsked(question.from).contains(question.to) => (state, Vector(Send(from, directQuestions(state, question.from))))
+      case None =>
+        orFailed(state, from):
+          for
+            _ <- check(question.from != question.to && registry.snallians.contains(question.to), NotAllowed)
+            _ <- check(registry.hasAsked(question.from).size < Protocol.MaxNbrOfDirectQuestions, TooManyQuestions)
+          yield
+            val (next, saved) = change(state, Change.DirectAsked(question, env.now()))
+            val introduced = toOwnClients(next, question.to, ToClient.Introduced(snallians(next, Seq(question.from))))
+            (next, saved ++ introduced ++ tellAboutQuestions(next, question.to) ++ tellAboutQuestions(next, question.from))
+
+  /** The one who asked is told only if the answer is yes. */
+  private def answerDirect(state: State, from: ConnectionId, question: DirectQuestion, isYes: Boolean): Result =
+    if !state.registry.directQuestions(question) then // already answered, perhaps on another client
+      (state, Vector(Send(from, directQuestions(state, question.to))))
+    else if isYes then sayYes(state, question)
+    else
+      val (next, saved) = change(state, Change.DirectDeclined(question, env.now()))
+      (next, saved ++ tellAboutQuestions(next, question.to))
+
+  private def sayYes(state: State, question: DirectQuestion): Result =
+    val userIds = Seq(question.from, question.to).flatMap(state.registry.snallians.get).map(_.userId)
+    userIds match
+      case Seq(asker, answerer) =>
+        val now = env.now()
+        val members = Seq(question.from, question.to)
+        val leaf = Leaf(LeafId(env.newId()), Tree.direct(asker, answerer), LeafType.Channel, owner = None, members)
+        val (linked, saved) = change(state, Change.DirectAccepted(question, leaf, now))
+        // It is unread for the one who asked, who then sees that there is an answer.
+        val (next, written, _) = write(withLog(linked, leaf.id), question.to, leaf.id, Event.SaidYes(question.to, now))
+        (next, saved ++ written ++ tellAbout(next, leaf.id) ++ members.flatMap(tellAboutQuestions(next, _)))
+      case _ => (state, Vector.empty) // Snallians are never removed
+
+  private def tellAboutQuestions(state: State, snallian: SnallianId): Vector[Effect] =
+    toOwnClients(state, snallian, directQuestions(state, snallian))
 
   private def sendMailCode(state: State, from: ConnectionId, snallian: SnallianId, text: String, language: String): Result =
     val address = text.toLowerCase
@@ -493,8 +545,14 @@ class Core(env: Env, canMail: Boolean = false):
   private def withConnection(state: State, id: ConnectionId, connection: Connection): State =
     state.copy(connections = state.connections + (id -> connection))
 
-  private def toAllWhoSee(state: State, leaf: Leaf, message: ToClient): Vector[Effect] =
-    state.connections.toVector.collect { case (id, c) if c.client.exists(d => leaf.canBeSeenBy(d.snallian)) => Send(id, message) }
+  private def toAllWhoSee(state: State, leaf: Leaf, message: ToClient): Vector[Effect] = toEachWhoSees(state, leaf)(_ => message)
+
+  private def toEachWhoSees(state: State, leaf: Leaf)(messageTo: SnallianId => ToClient): Vector[Effect] =
+    for
+      (id, c) <- state.connections.toVector
+      client  <- c.client.toVector
+      if leaf.canBeSeenBy(client.snallian)
+    yield Send(id, messageTo(client.snallian))
 
   private def check(isOk: Boolean, reason: Reason): Either[Reason, Unit] = Either.cond(isOk, (), reason)
 

@@ -170,6 +170,64 @@ class WebClientSuite extends BrowserSuite:
     bo.go(bo.eval("location.origin").str + "/snallian/alma/fest") // an old bookmark
     waitForPlace(bo, "/snallian/alma/fest-ost_2")
 
+  browserTest("directMessage: Alma asks Bo and gets a yes, and asks Cia and never sees the no"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newClient(1280, 800, languages = "sv-SE"), link, connected = "Ansluten")
+    create(alma, "Fest")
+    waitForPlace(alma, "/snallian/alma/fest")
+    def guest(name: String) =
+      val tab = browser.newClient(390, 844, isPhone = true).open(invite(alma, name))
+      tab.write(".join input[name=name]", name)
+      tab.click(".front button.main")
+      waitForPlace(tab, "/snallian/alma/fest")
+      tab
+    val (bo, cia) = (guest("Bo"), guest("Cia"))
+    def ask(name: String) =
+      alma.waitFor(s"!!document.querySelector('.direct[aria-label$$=\"$name\"]')")
+      alma.click(s".direct[aria-label$$='$name']")
+      alma.waitForText(s"Fråga $name om ni kan snalla direkt")
+      alma.savePicture("direct-ask")
+      alma.click(".box button.main")
+      alma.waitFor("!document.querySelector('.box')")
+    ask("Bo")
+    alma.waitForText("Inget svar än")
+    bo.waitForText("Alma (alma) wants to snall you directly.")
+    bo.savePicture("direct-question")
+    fits(bo, "the question")
+    ask("Cia")
+    cia.waitForText("Alma (alma) wants to snall you directly.")
+    cia.click(".question button:not(.main)")
+    cia.waitFor("!document.querySelector('.question')")
+    bo.click(".question button.main")
+    waitForPlace(bo, "/snallian/bo/dm/alma")
+    bo.waitForText("Bo said yes.")
+    alma.waitFor("!!document.querySelector('.place .dot')") // she stays where she is
+    waitForPlace(alma, "/snallian/alma/fest")
+    alma.savePicture("direct-members")
+    alma.click(".direct[aria-label$='Bo']")
+    waitForPlace(alma, "/snallian/alma/dm/bo")
+    alma.waitForText("Bo sa ja. Nu kan ni snalla direkt med varandra.")
+    say(alma, "Bara du och jag")
+    waitForTexts(bo, "Bara du och jag")
+    say(bo, "Mysigt!")
+    waitForTexts(alma, "Bara du och jag", "Mysigt!")
+    assert(alma.isTrue("!document.querySelector('.members form, .direct')")) // nobody can be invited
+    alma.savePicture("direct-wide")
+    bo.savePicture("direct-narrow")
+    alma.click(".place")
+    alma.waitForText("Direktmeddelanden")
+    alma.savePicture("direct-places")
+    alma.press("Escape", 27)
+    goTo(alma, "/snallian/alma/fest")
+    assert(alma.isTrue("document.querySelectorAll('.members li')[2].textContent.includes('Inget svar än')")) // Cia
+    cia.go(cia.eval("location.origin").str + "/snallian/alma/dm/bo")
+    cia.waitForText("There is nothing here that you can see")
+    cia.go(cia.eval("location.origin").str + "/snallian/cia/dm/bo")
+    cia.waitForText("You and Bo do not snall each other directly yet.")
+    cia.savePicture("direct-not-yet")
+
   browserTest("inviteGroup, topBranch: friends join a channel in a top branch with the same link, until it is closed"): f =>
     import f.*
     val (almasLink, bosLink) = (server.adminLink("Alma"), server.adminLink("Bo"))

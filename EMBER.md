@@ -38,8 +38,9 @@ someone has committed since; read `git log` too.
 - Scala 3.10.1 since 2026-12-29.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
 - When joining, it says that the idea is to use real names. Decided by the founder on 2026-12-29.
-- The name `dm` is kept free in the branch of each Snallian since 2026-12-30, for direct messages. They are not built yet, see
-  `directMessage` in `FEATURES.md` in `snallo-reqt`.
+- Two Snallians can snall each other directly, in one leaf with a path for each of them (`Tree.direct`, `Leaf.seenBy`). See "Direct
+  messages" in PROTOCOL.md. Built 2026-12-30, not deployed yet. When it is: remove "To do" at [snallo.org](https://snallo.org/#direct).
+  To be decided by the founder: how to stop a direct channel that has become unkind.
 - The owner of a channel can change its name (`RenameLeaf`). Earlier paths still lead to it. This is protocol version 3: a client
   with version 2 is told to load the page again. Built 2026-12-30, not deployed yet.
 - Channels and top branches can have `-` in their names since 2026-12-30, but a userid cannot. A client that was opened before

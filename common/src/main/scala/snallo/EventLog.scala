@@ -33,13 +33,13 @@ case class EventLog(entries: Vector[Entry] = Vector.empty):
     entries.reverseIterator.find: entry =>
       entry.event match
         case Event.Snalled(b, _, s, _) => b == by && s == sendId
-        case _: Event.Moved            => false
+        case _                         => false
 
   def hasSnallBy(snallian: SnallianId): Boolean =
     entries.reverseIterator.exists: entry =>
       entry.event match
         case Event.Snalled(by, _, _, _) => by == snallian
-        case _: Event.Moved             => false
+        case _                          => false
 
   /** Everyone who has written something. */
   def writers: Set[SnallianId] =

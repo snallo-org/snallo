@@ -27,6 +27,13 @@ case class Leaf(
 
   def canBeSeenBy(snallian: SnallianId): Boolean = isForEveryone || members.contains(snallian)
 
+  /** Two Snallians, and never more, who both own it. It then has no other owner. */
+  def isDirect: Boolean = Tree.isDirect(path)
+
+  /** A channel for direct messages has one path for each of the two. */
+  def seenBy(userId: UserId): Leaf =
+    if isDirect && !path.isIn(Tree.home(userId)) then copy(path = Tree.fromOtherSide(path)) else this
+
   def canInvite(snallian: SnallianId): Boolean = owner.contains(snallian) && audience == Audience.Members
 
   /** Now or before. */
@@ -60,6 +67,8 @@ enum Event:
   case Snalled(by: SnallianId, at: Millis, sendId: SendId, content: Content)
   /** The leaf has got another path. */
   case Moved(by: SnallianId, at: Millis, from: Path, to: Path)
+  /** Said yes to direct messages. It is the first thing in the channel. */
+  case SaidYes(by: SnallianId, at: Millis)
 
 /** A numbered line in an EventLog: an event and its place in the log.
   * A snall is referred to by the number of the entry where it was sent.

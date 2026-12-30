@@ -71,6 +71,7 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
   private def insidePage: HtmlElement =
     val isShowingMembers = Var(false) // only matters on narrow screens, where there is not room for both
     val places = Places(state, texts, tell)
+    val direct = DirectMessages(state, texts, tell)
     div(
       cls := "app",
       headerTag(
@@ -83,23 +84,26 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
         ),
         Settings.openButton(texts),
       ),
+      div(child.maybe <-- direct.question),
       mainTag(
         cls := "middle",
         cls("with-members") <-- isShowingMembers,
-        MembersPanel(state, language, tell).element,
+        MembersPanel(state, language, direct, tell).element,
         // Only a new one when another leaf is shown, and not when someone joins.
         child <-- state.map(_.leaf.map(l => (l.id, l.audience))).distinct.map:
           case Some((leaf, audience)) => ChannelView(leaf, audience, state, language, tell).element
-          case None                   => nothingHere,
+          case None                   => nothingHere(direct),
       ),
       child.maybe <-- places.dialog,
+      child.maybe <-- direct.dialog,
       state.map(_.leaf.map(_.id)).distinct --> (_ => isShowingMembers.set(false)),
     )
 
-  private def nothingHere = sectionTag(
+  private def nothingHere(direct: DirectMessages) = sectionTag(
     cls := "nothing",
     h2(texts.nothingHere),
-    p(texts.nothingHereHow),
+    p(child.text <-- state.map(_.directAtPlace).distinct.map(_.fold(texts.nothingHereHow)(other => texts.notDirectYet(other.name)))),
+    child.maybe <-- state.map(_.directAtPlace).distinct.flatMapSwitch(_.fold(Val(None))(direct.snallButton(_).map(Some(_)))),
     button(cls := "main", tpe := "button", texts.goToMe, onClick --> (_ => tell(Input.GoTo(None)))),
   )
 

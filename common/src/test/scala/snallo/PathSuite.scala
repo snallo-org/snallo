@@ -41,6 +41,19 @@ class PathSuite extends munit.FunSuite:
     assert(!Tree.mayCreate(own, Tree.home(alma) / "dm"))
     for path <- Seq(Tree.home(alma) / "dm2", Path("friends") / "dm") do assert(Tree.mayCreate(own, path), path)
 
+  test("directMessage: the same channel has one path for each of the two"):
+    val bo = UserId("bo")
+    val path = Tree.direct(alma, bo)
+    assertEquals(path.text, "/snallian/alma/dm/bo")
+    assertEquals(Tree.fromOtherSide(path), Tree.direct(bo, alma))
+    assertEquals(Tree.audience(path), Audience.Members)
+    for other <- Seq("/snallian/alma/dm", "/snallian/alma/family", "/snallian/alma/dm/bo/x", "/friends/alma/dm/bo", "/snallian/alma/x/bo") do
+      assert(!Tree.isDirect(Path.read(other).get), other)
+    val leaf = Leaf(LeafId("c1"), path, LeafType.Channel, None, Seq(SnallianId("m1"), SnallianId("m2")))
+    assertEquals(leaf.seenBy(alma), leaf)
+    assertEquals(leaf.seenBy(bo).path, Tree.direct(bo, alma))
+    assertEquals(leaf.seenBy(bo).seenBy(alma), leaf)
+
   test("topBranch: only members see what is in it, and some names cannot be used"):
     assertEquals(Tree.audience(Path("friends") / "all"), Audience.Members)
     assertEquals(Tree.audience(Path("friends") / "me"), Audience.Members)

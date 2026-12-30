@@ -29,8 +29,9 @@ class Places(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
   private def newDialog: HtmlElement =
     val groups = state.map: s =>
       val (own, others) = s.leaves.sortBy(l => (!Tree.isMe(l.path), l.path.text)).partition(l => l.owner.isDefined && l.owner == s.me)
-      val (forEveryone, invited) = others.partition(_.isForEveryone)
-      Seq(texts.yours -> own, texts.invitedTo -> invited, texts.forEveryone -> forEveryone)
+      val (forEveryone, privates) = others.partition(_.isForEveryone)
+      val (direct, invited) = privates.partition(_.isDirect)
+      Seq(texts.yours -> own, texts.directMessages -> direct, texts.invitedTo -> invited, texts.forEveryone -> forEveryone)
         .map((title, leaves) => title -> leaves.map(l => (l.id, l.path))).filter(_._2.nonEmpty)
     .distinct
     Dialog(Val(texts.choosePlace), () => close(),

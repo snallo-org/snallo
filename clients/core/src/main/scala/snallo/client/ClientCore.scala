@@ -38,6 +38,9 @@ enum Input:
   case CreateChannel(path: Path)
   /** Give a channel another name in the same branch. */
   case Rename(leaf: LeafId, name: String)
+  /** Go to the channel for direct messages with someone, or ask for one. */
+  case GoDirect(snallian: SnallianId)
+  case AnswerDirect(snallian: SnallianId, isYes: Boolean)
   case AcceptOffer
   case DeclineOffer
   case Invite(leaf: LeafId, name: String)
@@ -169,6 +172,13 @@ object ClientCore:
     case Input.Rename(leaf, name) =>
       if state.isOnline then ask(state, now, ToServer.RenameLeaf(leaf, name)) else (state, Vector.empty)
 
+    case Input.GoDirect(other) => state.direct(other) match
+      case Direct.Linked(path)                   => (state.copy(place = Some(path)), Vector.empty)
+      case Direct.WaitsForMe                     => answerDirect(state, now, other, isYes = true)
+      case Direct.NotAsked if state.isOnline     => ask(state, now, ToServer.AskDirect(other))
+      case Direct.NotAsked | Direct.WaitsForOther => (state, Vector.empty)
+    case Input.AnswerDirect(other, isYes) => answerDirect(state, now, other, isYes)
+
     case Input.AcceptOffer => state.offer match
       case Some(offer) if state.isOnline =>
         ask(state.copy(offer = None, awaited = Some(offer.path)), now, ToServer.JoinLeaf(offer.code))
@@ -200,6 +210,13 @@ object ClientCore:
       if state.isOutside && !state.isAskingForWayBack && Validate.isMailAddress(address) then
         connect(state.copy(wayBack = Some(WayBack.Asking(address, language)), nbrOfFailedAttempts = 0), now)
       else (state, Vector.empty)
+
+  /** Someone who says yes comes to the channel at once. */
+  private def answerDirect(state: ClientState, now: Long, other: SnallianId, isYes: Boolean): Result =
+    if !state.isOnline then (state, Vector.empty)
+    else
+      val path = for self <- state.self; them <- state.snallian(other) if isYes yield Tree.direct(self.userId, them.userId)
+      ask(state.copy(awaited = path.orElse(state.awaited)), now, ToServer.AnswerDirect(other, isYes))
 
   private def started(state: ClientState, saved: Option[SavedAccess], code: Option[InviteCode], now: Long): Result =
     (saved, code) match
@@ -314,6 +331,9 @@ object ClientCore:
       )
       if isNew then ask(next, now, question(leaf.id, History())) else (next, Vector.empty)
 
+    case ToClient.DirectQuestions(toMe, fromMe) =>
+      (state.copy(directToMe = toMe.toVector, directFromMe = fromMe.toVector), Vector.empty)
+
     case ToClient.Invited(_, code) => (state.copy(invitation = state.inviting.map(Invitation(_, code)), inviting = None), Vector.empty)
 
     case ToClient.GroupInviteChanged(leaf, invite) =>
@@ -395,6 +415,8 @@ object ClientCore:
       branches = in.branches.toVector,
       leaves = in.leaves.toVector,
       groupInvites = Map.empty, // they come after this message
+      directToMe = Vector.empty,
+      directFromMe = Vector.empty,
       mail = None,              // so does this, if there is one
       nbrOfKnownClients = if save.isEmpty then state.nbrOfKnownClients else None, // it may have been about someone else
       histories = state.histories.filter((id, _) => ids(id)),
