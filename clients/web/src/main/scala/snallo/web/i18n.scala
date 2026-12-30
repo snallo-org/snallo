@@ -253,8 +253,8 @@ object EnglishTexts extends Texts:
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined of $maxNbrOfPeople have joined with the link. It works until $until."
   val directMessages = "Direct messages"
-  val snallDirect    = "Snall"
-  def snallDirectWith(name: String) = s"Snall $name directly"
+  val snallDirect    = "Snall dm"
+  def snallDirectWith(name: String) = s"Snall dm with $name"
   val waitsForAnswer = "No answer yet"
   def askDirect(name: String)    = s"Ask $name if you can snall each other directly?"
   def askDirectHow(name: String) = s"You get a channel for just the two of you if $name says yes. You can only ask once."
@@ -426,8 +426,8 @@ object SwedishTexts extends Texts:
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined av $maxNbrOfPeople har gått med via länken. Den fungerar till och med $until."
   val directMessages = "Direktmeddelanden"
-  val snallDirect    = "Snalla"
-  def snallDirectWith(name: String) = s"Snalla direkt med $name"
+  val snallDirect    = "Snalla dm"
+  def snallDirectWith(name: String) = s"Snalla dm med $name"
   val waitsForAnswer = "Inget svar än"
   def askDirect(name: String)    = s"Fråga $name om ni kan snalla direkt med varandra?"
   def askDirectHow(name: String) = s"Ni får en kanal för bara er två om $name säger ja. Du kan bara fråga en gång."
