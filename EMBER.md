@@ -39,13 +39,13 @@ someone has committed since; read `git log` too.
 - A dot and a number show unread snalls in other channels, see "Unread" in PROTOCOL.md.
 - When joining, it says that the idea is to use real names. Decided by the founder on 2026-12-29.
 - Two Snallians can snall each other directly, in one leaf with a path for each of them (`Tree.direct`, `Leaf.seenBy`). See "Direct
-  messages" in PROTOCOL.md. Deployed 2026-12-30. Either of them can close the channel (`CloseDirect`, `Leaf.closedBy`): built 2026-12-30,
-  not deployed yet. When it is: remove "To do" at [snallo.org](https://snallo.org/#direct).
+  messages" in PROTOCOL.md. Deployed 2026-12-30. Either of them can close the channel (`CloseDirect`, `Leaf.closedBy`).
+  It is explained for users at [snallo.org](https://snallo.org/#direct).
 - The owner of a channel can change its name (`RenameLeaf`). Earlier paths still lead to it. This is protocol version 3: a client
   with version 2 is told to load the page again. Deployed 2026-12-30.
 - Channels and top branches can have `-` in their names since 2026-12-30, but a userid cannot. A client that was opened before
   that version does not understand such a path, and has to be reloaded.
-- **Version 337abfd runs at `app.snallo.org` since 2026-12-30**, with all of the above that is not marked as not deployed. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
+- **Version 2c14a2a runs at `app.snallo.org` since 2026-12-30**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
 ## Next
