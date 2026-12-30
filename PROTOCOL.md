@@ -117,7 +117,8 @@ an `id` that never changes, and a **path** that says where it is and who can see
 | `/friends/all` | The members, in the same way. `/friends` is a **top branch**, which those who run snallo have given to a Snallian. |
 | `/snallo/help` | All Snallians. |
 
-- Each name in a path has 1 to 30 of the characters `a`-`z`, `0`-`9` and `_`.
+- Each name in a path has 1 to 30 of the characters `a`-`z`, `0`-`9`, `_` and `-`, and does not begin or end with `-`. A userid cannot
+  have `-`, so that two people are not mistaken for each other.
 - Snallians can create leaves directly in their own branch, such as `/snallian/alma`, and in top branches that they have been given.
   They own what they create.
 - A leaf that a Snallian may not see gives the same answer as one that does not exist: `UnknownLeaf`.

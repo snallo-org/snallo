@@ -40,7 +40,7 @@ class Admin(store: StateStore, env: Env):
   def giveBranch(name: String, userId: String): Either[String, Path] =
     val branch = Path(name)
     for
-      _     <- Either.cond(Tree.mayBeTopBranch(name), (), s"This name cannot be used: $name. Use a-z, 0-9 and _, and not a word that means something on snallo.")
+      _     <- Either.cond(Tree.mayBeTopBranch(name), (), s"This name cannot be used: $name. Use a-z, 0-9, _ and -, and not a word that means something on snallo.")
       state <- store.load()
       _     <- Either.cond(!state.registry.topBranches.contains(branch), (), s"${branch.text} is already taken.")
       owner <- find(UserId(userId), state.registry.snallians.values.toSeq)

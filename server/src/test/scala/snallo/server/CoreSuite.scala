@@ -203,9 +203,9 @@ class CoreSuite extends munit.FunSuite:
     f.challenge(c)
     for (wanted, suggested) <- Seq("alma" -> "alma2", "bo" -> "bo", "admin" -> "admin2", "a" -> "a2") do
       assertEquals(f.answers(c, ToServer.CheckUserId(code, UserId(wanted))), Vector(ToClient.UserIdChecked(UserId(wanted), UserId(suggested))))
-    isFailed(f.answers(c, ToServer.CheckUserId(code, UserId("Å"))), BadUserId)
+    for bad <- Seq("Å", "anna-karin") do isFailed(f.answers(c, ToServer.CheckUserId(code, UserId(bad))), BadUserId)
     isFailed(f.answers(c, ToServer.CheckUserId(InviteCode("guess"), UserId("alma"))), BadInvite) // strangers find out nothing
-    for bad <- Seq(None, Some("alma"), Some("admin"), Some("Å"), Some("")) do
+    for bad <- Seq(None, Some("alma"), Some("admin"), Some("Å"), Some("anna-karin"), Some("")) do
       val profile = bad.map(b => Profile(UserId(b), "Alma"))
       isFailed(f.answers(c, ToServer.AcceptInvite(code, d.key, d.sign(f.challenge(c)), profile)), BadUserId)
     isFailed(f.answers(c, ToServer.AcceptInvite(code, d.key, d.sign(f.challenge(c)), Some(Profile(UserId("alma2"), "")))), BadMessage)

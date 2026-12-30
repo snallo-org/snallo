@@ -23,11 +23,13 @@ object Path:
 
   def apply(name: String): Path = Path(Vector(name))
 
-  /** Only what looks the same everywhere in an address of a web browser. */
+  /** Only what looks the same everywhere in an address of a web browser. A hyphen last could be lost when a link is copied,
+    * and one first could be mistaken for an option in a command. A userid cannot have hyphens at all, see UserId.
+    */
   def isNameOk(name: String): Boolean =
-    name.nonEmpty && name.length <= MaxNameLength && name.forall(isLetterOk)
+    name.nonEmpty && name.length <= MaxNameLength && name.forall(isLetterOk) && !name.startsWith("-") && !name.endsWith("-")
 
-  private def isLetterOk(c: Char): Boolean = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+  private def isLetterOk(c: Char): Boolean = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
 
   /** None if it is not a path. */
   def read(text: String): Option[Path] =
@@ -38,11 +40,12 @@ object Path:
     * @param space what to write instead of a space
     */
   def nameFrom(text: String, space: String): String =
-    text.trim.toLowerCase.flatMap: c =>
+    val letters = text.trim.toLowerCase.flatMap: c =>
       if isLetterOk(c) then c.toString
       else if c.isWhitespace then space
       else similar.collectFirst { case (plain, letters) if letters.contains(c) => plain }.getOrElse("")
-    .take(MaxNameLength)
+    val name = letters.dropWhile(_ == '-').take(MaxNameLength)
+    name.take(name.lastIndexWhere(_ != '-') + 1)
 
   private val similar: Vector[(String, String)] = Vector(
     "a" -> "åäáàâãāăą", "c" -> "çćč", "d" -> "ðďđ", "e" -> "éèêëēęě", "g" -> "ğģ", "i" -> "íìîïīıį", "k" -> "ķ", "l" -> "łľļ",
@@ -81,8 +84,10 @@ object Tree:
   def audience(path: Path): Audience =
     if path.isIn(Snallo) then Audience.Everyone else if isMe(path) then Audience.OnlyMe else Audience.Members
 
-  /** A top branch for a group, such as /friends, is given by those who run snallo. The rule is the same as for a userid. */
-  def mayBeTopBranch(name: String): Boolean = UserId.isOk(UserId(name)) && name != WebSocketName
+  /** A top branch for a group, such as /friends, is given by those who run snallo. The rule is the same as for a userid, but it can
+    * have hyphens.
+    */
+  def mayBeTopBranch(name: String): Boolean = Path.isNameOk(name) && !UserId.isReserved(name) && name != WebSocketName
 
   /** The clients connect to /ws, so it is not a place in the tree. */
   val WebSocketName = "ws"

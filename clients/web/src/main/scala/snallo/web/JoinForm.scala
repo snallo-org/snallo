@@ -49,7 +49,7 @@ class JoinForm(state: Signal[ClientState], texts: Texts, tell: Input => Unit):
         // One that is too short is still shown as it is.
         controlled(
           value <-- chosen.combineWith(typed.signal, wanted).map: (chosen, typed, wanted) =>
-            if typed.isEmpty then chosen.orElse(wanted).fold("")(_.value) else Path.nameFrom(typed, space = ""),
+            if typed.isEmpty then chosen.orElse(wanted).fold("")(_.value) else UserId.lettersFrom(typed),
           onInput.mapToValue --> typed,
         ),
       ),

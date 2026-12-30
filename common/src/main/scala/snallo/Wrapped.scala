@@ -21,15 +21,23 @@ object UserId extends Wrapped[String]:
     "snallian", "snallo", "snallorator", "snallord", "support", "system", "webmaster",
   )
 
-  def isOk(userId: UserId): Boolean =
-    Path.isNameOk(userId.value) && userId.value.length >= MinLength && !Reserved(userId.value)
+  def isOk(userId: UserId): Boolean = hasOnlyOkLetters(userId) && !isReserved(userId.value)
+
+  /** No hyphens, since bjorn-regnell and bjorn_regnell could be mistaken for each other. */
+  def hasOnlyOkLetters(userId: UserId): Boolean = Path.isNameOk(userId.value) && !userId.value.contains('-')
+
+  /** Names that are too short are kept too. */
+  def isReserved(name: String): Boolean = name.length < MinLength || Reserved(name)
 
   /** Such as bjornregnell for Björn Regnell. None if the name has too few letters that can be used. */
   def from(name: String): Option[UserId] =
-    Some(Path.nameFrom(name, space = "")).filter(_.length >= MinLength).map(UserId(_))
+    Some(lettersFrom(name)).filter(_.length >= MinLength).map(UserId(_))
+
+  /** What is left of a text when only letters that can be used are kept. It can be too short. */
+  def lettersFrom(text: String): String = Path.nameFrom(text.filterNot(_ == '-'), space = "")
 
   /** The same if it is free, and otherwise with the lowest number that makes it free, starting with 2.
-    * @param wanted only has letters that can be used
+    * @param wanted must have only letters that can be used, since it otherwise goes on for ever
     */
   def firstFree(wanted: UserId, isTaken: UserId => Boolean): UserId =
     def firstFrom(candidate: UserId, nextNr: Int): UserId =

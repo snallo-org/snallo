@@ -108,7 +108,7 @@ class Core(env: Env, canMail: Boolean = false):
         orFailed(state, from):
           for
             _ <- openInvite(state, code).toRight(BadInvite)
-            _ <- check(Path.isNameOk(userId.value), BadUserId)
+            _ <- check(UserId.hasOnlyOkLetters(userId), BadUserId)
           yield (state, Vector(Send(from, ToClient.UserIdChecked(userId, UserId.firstFree(userId, state.registry.isTaken)))))
 
       case (AcceptInvite(code, key, signature, profile), Some(challenge)) =>
