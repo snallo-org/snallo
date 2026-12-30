@@ -51,7 +51,8 @@ someone has committed since; read `git log` too.
 ## Next
 
 1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. Everything built is deployed. Help them first
-   if something does not work. The founder has not yet tried direct messages and changing the name of a channel in the deployed version.
+   if something does not work. The founder has tried direct messages in the deployed version, and they work. Not yet tried there: changing the
+   name of a channel, and closing a direct channel.
    Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
    and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
    roles that an owner gives names to (`namedRoles`). After that: accounts for people without an invitation, confirmed with a code by mail and without passwords.
