@@ -68,6 +68,9 @@ object Tree:
 
   private val Me = "me"
 
+  /** Kept free in the branch of each Snallian, for direct messages. Nothing is here yet. */
+  private val Direct = "dm"
+
   def home(userId: UserId): Path = Snallians / userId.value
 
   /** For notes to oneself. Nobody else can ever be invited. */
@@ -85,4 +88,7 @@ object Tree:
   val WebSocketName = "ws"
 
   /** For now directly in one's own branch only, or in a top branch that one has been given. */
-  def mayCreate(ownBranches: Seq[Path], path: Path): Boolean = ownBranches.contains(path.branch) && Path.isNameOk(path.name)
+  def mayCreate(ownBranches: Seq[Path], path: Path): Boolean =
+    ownBranches.contains(path.branch) && Path.isNameOk(path.name) && !isKeptFree(path)
+
+  private def isKeptFree(path: Path): Boolean = path.branch.branch == Snallians && path.name == Direct

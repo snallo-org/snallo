@@ -36,6 +36,11 @@ class PathSuite extends munit.FunSuite:
       Tree.Open / "alma", Path("friends"), Path("others") / "all",
     ) do assert(!Tree.mayCreate(own, path), path)
 
+  test("directMessage: the name dm is kept free in the branch of a Snallian, and only there"):
+    val own = Seq(Tree.home(alma), Path("friends"))
+    assert(!Tree.mayCreate(own, Tree.home(alma) / "dm"))
+    for path <- Seq(Tree.home(alma) / "dm2", Path("friends") / "dm") do assert(Tree.mayCreate(own, path), path)
+
   test("topBranch: only members see what is in it, and some names cannot be used"):
     assertEquals(Tree.audience(Path("friends") / "all"), Audience.Members)
     assertEquals(Tree.audience(Path("friends") / "me"), Audience.Members)

@@ -188,7 +188,7 @@ class CoreSuite extends munit.FunSuite:
     val f = Fixture()
     val ((alma, _), (_, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
     def create(path: String) = f.answers(alma, ToServer.CreateLeaf(Path.read(path).get, LeafType.Channel))
-    for path <- Seq("/snallian/bo/family", "/snallo/party", "/open/alma", "/snallian/alma/a/b", "/other") do isFailed(create(path), NotAllowed)
+    for path <- Seq("/snallian/bo/family", "/snallo/party", "/open/alma", "/snallian/alma/a/b", "/snallian/alma/dm", "/other") do isFailed(create(path), NotAllowed)
     f.create(alma, "/snallian/alma/family")
     for path <- Seq("/snallian/alma/family", "/snallian/alma/me") do isFailed(create(path), PathTaken)
     for i <- 3 to Protocol.MaxNbrOfOwnLeaves do f.create(alma, s"/snallian/alma/c$i")
