@@ -41,6 +41,8 @@ enum Input:
   /** Go to the channel for direct messages with someone, or ask for one. */
   case GoDirect(snallian: SnallianId)
   case AnswerDirect(snallian: SnallianId, isYes: Boolean)
+  case CloseDirect(leaf: LeafId)
+  case OpenDirect(leaf: LeafId)
   case AcceptOffer
   case DeclineOffer
   case Invite(leaf: LeafId, name: String)
@@ -178,6 +180,9 @@ object ClientCore:
       case Direct.NotAsked if state.isOnline     => ask(state, now, ToServer.AskDirect(other))
       case Direct.NotAsked | Direct.WaitsForOther => (state, Vector.empty)
     case Input.AnswerDirect(other, isYes) => answerDirect(state, now, other, isYes)
+    case Input.CloseDirect(leaf) if state.isOnline => ask(state, now, ToServer.CloseDirect(leaf))
+    case Input.OpenDirect(leaf) if state.isOnline  => ask(state, now, ToServer.OpenDirect(leaf))
+    case Input.CloseDirect(_) | Input.OpenDirect(_) => (state, Vector.empty)
 
     case Input.AcceptOffer => state.offer match
       case Some(offer) if state.isOnline =>

@@ -112,6 +112,13 @@ trait Texts:
   def noThanks: String
   def saidYes(name: String): String
   def notDirectYet(name: String): String
+  def closeDirect: String
+  def closeDirectHow: String
+  def youHaveClosed: String
+  def openDirectHow: String
+  def openAgain: String
+  /** @param byOther the name of the other one, if they have closed it */
+  def closed(byMe: Boolean, byOther: Option[String]): String
   def rename: String
   def renameHow: String
   def doRename: String
@@ -259,6 +266,15 @@ object EnglishTexts extends Texts:
   val noThanks       = "No, thanks"
   def saidYes(name: String) = s"$name said yes. Now you can snall each other directly."
   def notDirectYet(name: String) = s"You and $name do not snall each other directly yet."
+  val closeDirect    = "Close the channel"
+  val closeDirectHow = "Then neither of you can write here, but you can both read what is written. The other one sees that you have closed it. Only you can open it again."
+  val youHaveClosed  = "You have closed the channel"
+  val openDirectHow  = "Neither of you can write here. Only you can open it again."
+  val openAgain      = "Open it again"
+  def closed(byMe: Boolean, byOther: Option[String]) = (byMe, byOther) match
+    case (true, Some(name))  => s"You and $name have both closed the channel. You can read here, but not write."
+    case (false, Some(name)) => s"$name has closed the channel. You can read here, but not write."
+    case _                   => "You have closed the channel. You can open it again under Members."
   val rename        = "Name of the channel"
   val renameHow     = "If you change it, old links and addresses still work."
   val doRename      = "Change the name"
@@ -423,6 +439,15 @@ object SwedishTexts extends Texts:
   val noThanks       = "Nej tack"
   def saidYes(name: String) = s"$name sa ja. Nu kan ni snalla direkt med varandra."
   def notDirectYet(name: String) = s"Du och $name snallar inte direkt med varandra än."
+  val closeDirect    = "Stäng kanalen"
+  val closeDirectHow = "Då kan ingen av er skriva här, men båda kan läsa det som står. Den andra ser att du har stängt den. Bara du kan öppna den igen."
+  val youHaveClosed  = "Du har stängt kanalen"
+  val openDirectHow  = "Ingen av er kan skriva här. Bara du kan öppna den igen."
+  val openAgain      = "Öppna igen"
+  def closed(byMe: Boolean, byOther: Option[String]) = (byMe, byOther) match
+    case (true, Some(name))  => s"Både du och $name har stängt kanalen. Du kan läsa här, men inte skriva."
+    case (false, Some(name)) => s"$name har stängt kanalen. Du kan läsa här, men inte skriva."
+    case _                   => "Du har stängt kanalen. Du kan öppna den igen under Medlemmar."
   val rename        = "Kanalens namn"
   val renameHow     = "Om du byter namn fungerar gamla länkar och adresser fortfarande."
   val doRename      = "Byt namn"

@@ -131,6 +131,7 @@ input, textarea, select {
 .earlier, .empty { align-self: center; }
 .empty { max-width: 28rem; text-align: center; }
 .day { align-self: center; margin: .75rem 0 .25rem; color: var(--muted); font-size: .85rem; }
+.closed { margin: 0; padding: 1rem; text-align: center; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .note { max-width: 28rem; text-align: center; overflow-wrap: anywhere; }
 .snall {
   align-self: flex-start;

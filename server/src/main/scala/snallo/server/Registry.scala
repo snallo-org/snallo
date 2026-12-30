@@ -57,6 +57,8 @@ enum Change:
   case DirectAccepted(question: DirectQuestion, leaf: Leaf, at: Millis)
   /** The one who asked is never told. */
   case DirectDeclined(question: DirectQuestion, at: Millis)
+  case DirectClosed(leaf: LeafId, by: SnallianId, at: Millis)
+  case DirectOpened(leaf: LeafId, by: SnallianId, at: Millis)
 
 /** Someone asks another Snallian if they can snall each other directly. */
 case class DirectQuestion(from: SnallianId, to: SnallianId):
@@ -81,7 +83,9 @@ case class Registry(
 
   def updated(change: Change): Registry = change match
     case LeafCreated(leaf, _) => withLeaf(leaf)
-    case LeafMoved(leaf, path, _) => leaves.get(leaf).fold(this)(l => withLeaf(l.movedTo(path)))
+    case LeafMoved(leaf, path, _)  => leaves.get(leaf).fold(this)(l => withLeaf(l.movedTo(path)))
+    case DirectClosed(leaf, by, _) => leaves.get(leaf).fold(this)(l => withLeaf(l.closed(by)))
+    case DirectOpened(leaf, by, _) => leaves.get(leaf).fold(this)(l => withLeaf(l.opened(by)))
     case InviteCreated(codeHash, inviteFor, at) =>
       copy(openInvites = openInvites + (codeHash -> OpenInvite(inviteFor, at)))
     case SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, at) =>

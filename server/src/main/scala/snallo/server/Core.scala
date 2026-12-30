@@ -288,6 +288,8 @@ class Core(env: Env, canMail: Boolean = false):
 
       case AskDirect(other)           => askDirect(state, from, DirectQuestion(snallian, other))
       case AnswerDirect(other, isYes) => answerDirect(state, from, DirectQuestion(other, snallian), isYes)
+      case CloseDirect(leaf)          => setClosed(state, from, snallian, leaf, isClosed = true)
+      case OpenDirect(leaf)           => setClosed(state, from, snallian, leaf, isClosed = false)
 
       case Invite(leafId, name) =>
         orFailed(state, from):
@@ -388,6 +390,19 @@ class Core(env: Env, canMail: Boolean = false):
         (next, saved ++ written ++ tellAbout(next, leaf.id) ++ members.flatMap(tellAboutQuestions(next, _)))
       case _ => (state, Vector.empty) // Snallians are never removed
 
+  private def setClosed(state: State, from: ConnectionId, snallian: SnallianId, leafId: LeafId, isClosed: Boolean): Result =
+    orFailed(state, from):
+      for
+        leaf <- seen(state, snallian, leafId)
+        _    <- check(leaf.isDirect, NotAllowed)
+      yield
+        if leaf.closedBy.contains(snallian) == isClosed then
+          (state, Vector(Send(from, ToClient.LeafChanged(state.registry.seenBy(snallian, leaf)))))
+        else
+          val now = env.now()
+          val (next, saved) = change(state, if isClosed then Change.DirectClosed(leafId, snallian, now) else Change.DirectOpened(leafId, snallian, now))
+          (next, saved ++ tellAbout(next, leafId))
+
   private def tellAboutQuestions(state: State, snallian: SnallianId): Vector[Effect] =
     toOwnClients(state, snallian, directQuestions(state, snallian))
 
@@ -483,8 +498,10 @@ class Core(env: Env, canMail: Boolean = false):
         leaf <- seen(state, snallian, leafId)
         _    <- check(Validate.isContentOk(content), BadMessage)
         _    <- check(Validate.isSendIdOk(sendId), BadMessage)
+        log = state.logs(leafId)
+        // One that was saved before the channel was closed is answered below.
+        _    <- check(!leaf.isClosed || log.findSnall(snallian, sendId).isDefined, NotAllowed)
       yield
-        val log = state.logs(leafId)
         log.findSnall(snallian, sendId) match
           case Some(entry) => // sent again by a client that was unsure: answer, but do not save it twice
             (state, Vector(Send(from, ToClient.Entries(leafId, Seq(entry), log.lastNr))))

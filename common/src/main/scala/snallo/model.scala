@@ -19,7 +19,8 @@ enum LeafType:
   * @param earlierPaths where it has been before. They still lead to it, and nothing else can be there.
   */
 case class Leaf(
-  id: LeafId, path: Path, leafType: LeafType, owner: Option[SnallianId], members: Seq[SnallianId], earlierPaths: Seq[Path] = Seq.empty
+  id: LeafId, path: Path, leafType: LeafType, owner: Option[SnallianId], members: Seq[SnallianId], earlierPaths: Seq[Path] = Seq.empty,
+  closedBy: Seq[SnallianId] = Seq.empty
 ):
   def audience: Audience = Tree.audience(path)
 
@@ -29,6 +30,13 @@ case class Leaf(
 
   /** Two Snallians, and never more, who both own it. It then has no other owner. */
   def isDirect: Boolean = Tree.isDirect(path)
+
+  /** Nobody can write in a channel for direct messages that one of the two has closed. Each of them can only undo their own closing. */
+  def isClosed: Boolean = closedBy.nonEmpty
+
+  def closed(by: SnallianId): Leaf = if closedBy.contains(by) then this else copy(closedBy = closedBy :+ by)
+
+  def opened(by: SnallianId): Leaf = copy(closedBy = closedBy.filterNot(_ == by))
 
   /** A channel for direct messages has one path for each of the two. */
   def seenBy(userId: UserId): Leaf =

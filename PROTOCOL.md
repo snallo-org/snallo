@@ -29,6 +29,8 @@ This is how a snallo client talks to the server. The requirements are in
 | `RenameLeaf` | `leaf`, `name` | Give a leaf another name in the same branch. Only its owner may do this, and only in a branch where the owner can create leaves. |
 | `AskDirect` | `snallian` | Ask someone about direct messages. |
 | `AnswerDirect` | `snallian`, `isYes` | Answer the one who has asked. |
+| `CloseDirect` | `leaf` | Close a channel for direct messages, so that nobody can write there. |
+| `OpenDirect` | `leaf` | Undo your own `CloseDirect`. |
 | `Invite` | `leaf`, `name` | Create an invitation to a leaf. Only its owner may do this. |
 | `InviteGroup` | `leaf`, `maxNbrOfPeople` | Create an invitation to a leaf that many can use. It replaces the one before, if any. Only the owner of the leaf may do this. |
 | `CloseGroupInvite` | `leaf` | The invitation for a group cannot be used any more. |
@@ -55,6 +57,8 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"RenameLeaf","leaf":"c1","name":"cousins"}
 {"type":"AskDirect","snallian":"m2"}
 {"type":"AnswerDirect","snallian":"m1","isYes":true}
+{"type":"CloseDirect","leaf":"c4"}
+{"type":"OpenDirect","leaf":"c4"}
 {"type":"Invite","leaf":"c1","name":"Bo"}
 {"type":"InviteGroup","leaf":"c1","maxNbrOfPeople":40}
 {"type":"CloseGroupInvite","leaf":"c1"}
@@ -82,7 +86,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `MailCodeSent` | `address` | Answer to `SetMail`. The address is written in small letters. |
 | `MailChanged` | `address` | Your confirmed mail address, or null if there is none. Comes after `SignedIn` if there is one, and to all your clients when it changes. Nobody else is told. |
 | `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
-| `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member or another path. `earlierPaths` is left out if there are none. |
+| `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member or another path. `earlierPaths` and `closedBy` are left out if they are empty. |
 | `DirectQuestions` | `toMe`, `fromMe` | Those who wait for your answer about direct messages, and those who have not said yes to you. All of them each time. Comes after `SignedIn` if there are any, and when it changes. |
 | `Invited` | `name`, `code` | Answer to `Invite`, `InviteGroup` and `InviteClient`: who it is for (the path of the leaf for a group), and the code to put in the link. |
 | `GroupInviteChanged` | `leaf`, `invite` | The invitation for a group: its code, how many can join, how many have joined, and the last time it works. Null if there is none. Only sent to the owner of the leaf. |
@@ -104,6 +108,7 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/cousins","leafType":"Channel","owner":"m1","members":["m1","m2"],"earlierPaths":["/snallian/alma/family"]}}
+{"type":"LeafChanged","leaf":{"id":"c4","path":"/snallian/alma/dm/bo","leafType":"Channel","owner":null,"members":["m1","m2"],"closedBy":["m2"]}}
 {"type":"DirectQuestions","toMe":["m2"],"fromMe":[]}
 {"type":"Invited","name":"Bo","code":"kX3v"}
 {"type":"GroupInviteChanged","leaf":"c1","invite":{"code":"kX3v","maxNbrOfPeople":40,"nbrOfJoined":3,"until":1798646400000}}
@@ -148,7 +153,11 @@ gives it a different path to each of them: Alma sees `/snallian/alma/dm/bo`, and
 3. If the answer is no, Alma is not told: Bo is still in `fromMe`, and if she asks again the answer is the same as before, and Bo is not
    told.
 
-If both ask each other, it is a yes, also if one of them has said no before. A Snallian can only ask someone whose `id` the client has got, which means that they have met somewhere.
+If both ask each other, it is a yes, also if one of them has said no before. Either of them can close the channel at any time with `CloseDirect`. Both get `LeafChanged` with `closedBy`. Both can still read, and a new
+snall gives `Failed` with `NotAllowed`. Each can only undo their own closing, so if both have closed it, both have to open it. Clients
+from before 2026-12-30 do not know `closedBy`, and only see that a snall is not sent.
+
+A Snallian can only ask someone whose `id` the client has got, which means that they have met somewhere.
 
 ## Limits
 

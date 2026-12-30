@@ -48,6 +48,9 @@ class StoreSuite extends munit.FunSuite:
     Change.DirectDeclined(DirectQuestion(alma.id, bo.id), at),
     Change.DirectAsked(DirectQuestion(bo.id, alma.id), at),
     Change.DirectAccepted(DirectQuestion(bo.id, alma.id), direct, at),
+    Change.DirectClosed(direct.id, bo.id, at),
+    Change.DirectClosed(direct.id, alma.id, at),
+    Change.DirectOpened(direct.id, bo.id, at),
   )
   private def entry(nr: Int) =
     Entry(EntryNr(nr), Event.Snalled(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))
@@ -70,6 +73,7 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(state.registry.clients.size, 3)
       assertEquals(state.registry.leaves(channel.id).members, Seq(alma.id, bo.id))
       assertEquals(state.registry.leaves(channel.id).earlierPaths, Seq(channel.path))
+      assertEquals(state.registry.leaves(direct.id).closedBy, Seq(alma.id))
       assertEquals(state.registry.openInvites.size, 0)
       assertEquals(state.bookmarks, Map(alma.id -> Map(channel.id -> EntryNr(2), me.id -> EntryNr(0)))) // not further than there is
       assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog(), direct.id -> EventLog(Vector(saidYes))))

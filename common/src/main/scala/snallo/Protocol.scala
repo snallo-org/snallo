@@ -54,6 +54,8 @@ enum ToServer:
   case RenameLeaf(leaf: LeafId, name: String)
   case AskDirect(snallian: SnallianId)
   case AnswerDirect(snallian: SnallianId, isYes: Boolean)
+  case CloseDirect(leaf: LeafId)
+  case OpenDirect(leaf: LeafId)
   case Invite(leaf: LeafId, name: String)
   case InviteGroup(leaf: LeafId, maxNbrOfPeople: Int)
   case CloseGroupInvite(leaf: LeafId)

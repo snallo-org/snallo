@@ -20,6 +20,11 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
   private val hasNewer = history.combineWith(isAtBottom.signal, lastSeen.signal).map: (h, atBottom, seen) =>
     !atBottom && h.lastNr.exists(_.value > seen)
 
+  /** Those who have closed the channel, which then nobody can write in. */
+  private val closedBy = state.map: s =>
+    s.leaves.find(_.id == leaf).toVector.flatMap(_.closedBy).map(id => if s.me.contains(id) then None else Some(s.snallian(id).fold(texts.unknown)(_.name)))
+  .distinct
+
   private var firstNr = Option.empty[EntryNr]
   private var lastNr = Option.empty[EntryNr]
   private var hasMoreAbove = false
@@ -44,8 +49,12 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
   val element: HtmlElement = sectionTag(
     cls := "chat",
     log,
+    child.maybe <-- closedBy.map(by => Option.when(by.nonEmpty)(
+      p(cls := "closed", role := "status", texts.closed(byMe = by.contains(None), byOther = by.flatten.headOption))
+    )),
     form(
       cls := "write",
+      display <-- closedBy.map(by => if by.isEmpty then "" else "none"),
       child.maybe <-- hasNewer.distinct.map(Option.when(_)(
         button(cls := "newer main", tpe := "button", texts.newSnalls, onClick --> (_ => scrollToBottom()))
       )),

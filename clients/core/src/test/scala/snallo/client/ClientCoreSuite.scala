@@ -185,6 +185,15 @@ class ClientCoreSuite extends munit.FunSuite:
       assertEquals(f.state.leaf, Some(if isYes then direct else family))
       assertEquals(f.state.awaited, None)
 
+  test("directMessage: the user closes the channel, and stays there"):
+    val f = online()
+    f.state = f.state.copy(leaves = Vector(almasMe, direct))
+    f.receive(Input.GoTo(Some(direct.path)))
+    assertEquals(f.receive(Input.CloseDirect(direct.id)), Vector(Effect.Send(ToServer.CloseDirect(direct.id))))
+    f.hear(ToClient.LeafChanged(direct.closed(alma.id)))
+    assertEquals(f.state.leaf.map(_.closedBy), Some(Seq(alma.id)))
+    assertEquals(f.receive(Input.OpenDirect(direct.id)), Vector(Effect.Send(ToServer.OpenDirect(direct.id))))
+
   test("directMessage: at the address of a direct channel that is not there, the user can ask if the other is known"):
     val f = online()
     def candidate(path: String) = { f.receive(Input.GoTo(Path.read(path))); f.state.directAtPlace }

@@ -16,6 +16,7 @@ class MembersPanel(state: Signal[ClientState], language: Language, direct: Direc
     child.maybe <-- leaf.map(_.map(_.audience)).distinct.map(_.map(whoCanSee)),
     child.maybe <-- state.map(s => s.leaf.filter(l => s.me.exists(l.canInvite)).map(_.id)).distinct.map(_.map(leaf => div(cls := "invite", inviteForm(leaf), groupSection(leaf)))),
     child.maybe <-- state.map(s => s.leaf.filter(s.canRename).map(l => (l.id, l.path))).distinct.map(_.map(renameForm)),
+    child.maybe <-- state.map(s => s.leaf.filter(_.isDirect).map(l => (l.id, s.me.exists(l.closedBy.contains)))).distinct.map(_.map(closeDirect)),
     child.maybe <-- state.map(_.self).distinct.map(_.map(you)),
     p(cls := "muted", texts.earlyVersion),
   )
@@ -130,6 +131,17 @@ class MembersPanel(state: Signal[ClientState], language: Language, direct: Direc
       ),
       onSubmit.preventDefault.compose(_.withCurrentValueOf(name)) --> ((_, n) => tell(Input.Rename(leaf, n))),
     )
+
+  private def closeDirect(leaf: LeafId, isClosedByMe: Boolean): HtmlElement = sectionTag(
+    cls := "close-direct",
+    h2(if isClosedByMe then texts.youHaveClosed else texts.closeDirect),
+    p(cls := "muted", if isClosedByMe then texts.openDirectHow else texts.closeDirectHow),
+    button(
+      tpe := "button", if isClosedByMe then texts.openAgain else texts.close,
+      disabled <-- state.map(!_.isOnline).distinct,
+      onClick --> (_ => tell(if isClosedByMe then Input.OpenDirect(leaf) else Input.CloseDirect(leaf))),
+    ),
+  )
 
   private def date(at: Millis): String =
     new js.Date(at.value.toDouble).asInstanceOf[js.Dynamic]

@@ -344,6 +344,39 @@ class CoreSuite extends munit.FunSuite:
     assertEquals(f.answers(alma, ToServer.AskDirect(others.last._2.snallian)).size, 1)
     assertEquals(f.restored, f.state.registry)
 
+  test("directMessage: either can close the channel, both can still read, and only the one who closed it can open it"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"), f.newSnallian("Eve"))
+    val (almasId, bosId) = (almaIn.snallian, boIn.snallian)
+    f.send(alma, ToServer.AskDirect(bosId))
+    f.send(bo, ToServer.AnswerDirect(almasId, isYes = true))
+    val leaf = f.state.registry.directLeaf(almasId, bosId).get.id
+    f.send(alma, snall(leaf, "1", "hi"))
+    val closed = f.send(bo, ToServer.CloseDirect(leaf))
+    for (c, path) <- Seq(alma -> "/snallian/alma/dm/bo", bo -> "/snallian/bo/dm/alma") do
+      assertEquals(to(c, closed).collect { case ToClient.LeafChanged(l) => (l.path.text, l.closedBy) }, Vector((path, Seq(bosId))))
+    assertEquals(to(eve, closed), Vector.empty)
+    val size = f.state.logs(leaf).entries.size
+    for c <- Seq(alma, bo) do isFailed(f.answers(c, snall(leaf, "2", "hi")), NotAllowed, Some(SendId("2")))
+    assert(f.answers(alma, snall(leaf, "1", "hi")).exists { case _: ToClient.Entries => true; case _ => false }) // sent again, but saved before
+    assertEquals(f.state.logs(leaf).entries.size, size)
+    for c <- Seq(alma, bo) do assert(f.answers(c, ToServer.ReadLatest(leaf, 10)).exists { case ToClient.Entries(_, es, _) => es.size == size; case _ => false })
+    f.send(alma, ToServer.OpenDirect(leaf)) // she has not closed it
+    f.send(alma, ToServer.AskDirect(bosId))
+    assertEquals(f.state.registry.leaves(leaf).closedBy, Seq(bosId))
+    f.send(alma, ToServer.CloseDirect(leaf))
+    f.send(alma, ToServer.CloseDirect(leaf))
+    f.send(bo, ToServer.OpenDirect(leaf))
+    assertEquals(f.state.registry.leaves(leaf).closedBy, Seq(almasId))
+    assertEquals(f.restored, f.state.registry)
+    f.send(alma, ToServer.OpenDirect(leaf))
+    f.send(bo, snall(leaf, "3", "hi again"))
+    assertEquals(f.state.logs(leaf).entries.size, size + 1)
+    for m <- Seq(ToServer.CloseDirect(leaf), ToServer.OpenDirect(leaf)) do isFailed(f.answers(eve, m), UnknownLeaf)
+    val family = f.create(alma, "/snallian/alma/family")
+    for id <- Seq(family, f.help, almaIn.leaves.head.id) do isFailed(f.answers(alma, ToServer.CloseDirect(id)), NotAllowed)
+    assertEquals(f.restored, f.state.registry)
+
   test("chooseUserId: a taken or reserved userid gets a suggestion, and cannot be used"):
     val f = Fixture()
     val (_, _) = f.newSnallian("Alma")
