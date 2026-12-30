@@ -4,7 +4,7 @@ import language.experimental.safe
 
 object Protocol:
   /** Increased when a change would stop older clients or servers from working. */
-  val Version = 2
+  val Version = 3
 
   val MaxTextLength = 4000
   val MaxNameLength = 40
@@ -15,6 +15,9 @@ object Protocol:
 
   /** How many leaves a Snallian can own. */
   val MaxNbrOfOwnLeaves = 100
+
+  /** How many other paths a leaf can have had. */
+  val MaxNbrOfEarlierPaths = 20
 
   /** How many can join with the same link. */
   val MaxNbrInGroup = 100
@@ -45,6 +48,7 @@ enum ToServer:
   case AskForMailLink(address: String, language: String)
   case JoinLeaf(code: InviteCode)
   case CreateLeaf(path: Path, leafType: LeafType)
+  case RenameLeaf(leaf: LeafId, name: String)
   case Invite(leaf: LeafId, name: String)
   case InviteGroup(leaf: LeafId, maxNbrOfPeople: Int)
   case CloseGroupInvite(leaf: LeafId)

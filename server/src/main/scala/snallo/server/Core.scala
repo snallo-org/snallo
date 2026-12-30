@@ -267,6 +267,22 @@ class Core(env: Env, canMail: Boolean = false):
             val (next, saved) = createLeaf(state, leaf)
             (next, saved ++ tellAbout(next, leaf.id))
 
+      case RenameLeaf(leafId, name) =>
+        orFailed(state, from):
+          for
+            old     <- seen(state, snallian, leafId)
+            self    <- state.registry.snallians.get(snallian).toRight(NotAllowed)
+            renamed <- old.renamed(name, snallian, state.registry.branchesOf(self)).toRight(NotAllowed)
+            _       <- check(state.registry.leafAt(renamed.path).forall(_.id == leafId), PathTaken)
+          yield
+            if renamed.path == old.path then (state, Vector(Send(from, ToClient.LeafChanged(old))))
+            else
+              val now = env.now()
+              val (moved, saved) = change(state, Change.LeafMoved(leafId, renamed.path, now))
+              val (next, written, entry) = write(moved, snallian, leafId, Event.Moved(snallian, now, old.path, renamed.path))
+              val told = toAllWhoSee(next, renamed, ToClient.Entries(leafId, Seq(entry), entry.nr))
+              (next, saved ++ written ++ tellAbout(next, leafId) ++ told)
+
       case Invite(leafId, name) =>
         orFailed(state, from):
           for
@@ -421,17 +437,23 @@ class Core(env: Env, canMail: Boolean = false):
           case Some(entry) => // sent again by a client that was unsure: answer, but do not save it twice
             (state, Vector(Send(from, ToClient.Entries(leafId, Seq(entry), log.lastNr))))
           case None =>
-            val (longer, entry) = log.add(Event.Snalled(snallian, env.now(), sendId, content))
-            val written = state.copy(logs = state.logs + (leafId -> longer))
-            // One's own snall is not unread. But if there is something unread before it, the Snallian should not miss that.
-            val hadReadAll = state.bookmark(snallian, leafId) == log.lastNr
-            val (next, marked) = if hadReadAll then moveBookmark(written, snallian, leafId, entry.nr) else (written, Vector.empty)
+            val (next, saved, entry) = write(state, snallian, leafId, Event.Snalled(snallian, env.now(), sendId, content))
             // Members already know each other.
             val isNewHere = leaf.isForEveryone && !log.hasSnallBy(snallian)
             val introduced =
               if isNewHere then toAllWhoSee(next, leaf, ToClient.Introduced(snallians(next, Seq(snallian)))) else Vector.empty
-            val told = toAllWhoSee(next, leaf, ToClient.Entries(leafId, Seq(entry), longer.lastNr))
-            (next, (SaveEntry(leafId, entry) +: marked) ++ introduced ++ told)
+            val told = toAllWhoSee(next, leaf, ToClient.Entries(leafId, Seq(entry), entry.nr))
+            (next, saved ++ introduced ++ told)
+
+  /** Adds something that a Snallian has done to the log of a leaf. */
+  private def write(state: State, by: SnallianId, leaf: LeafId, event: Event): (State, Vector[Effect], Entry) =
+    val log = state.logs(leaf)
+    val (longer, entry) = log.add(event)
+    val written = state.copy(logs = state.logs + (leaf -> longer))
+    // What one has done oneself is not unread. But if there is something unread before it, the Snallian should not miss that.
+    val hadReadAll = state.bookmark(by, leaf) == log.lastNr
+    val (next, marked) = if hadReadAll then moveBookmark(written, by, leaf, entry.nr) else (written, Vector.empty)
+    (next, SaveEntry(leaf, entry) +: marked, entry)
 
   private def read(state: State, from: ConnectionId, snallian: SnallianId, leaf: LeafId)(entries: EventLog => Seq[Entry]): Result =
     orFailed(state, from):

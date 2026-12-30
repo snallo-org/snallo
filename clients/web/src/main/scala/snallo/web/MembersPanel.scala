@@ -15,6 +15,7 @@ class MembersPanel(state: Signal[ClientState], language: Language, tell: Input =
     cls := "members",
     child.maybe <-- leaf.map(_.map(_.audience)).distinct.map(_.map(whoCanSee)),
     child.maybe <-- state.map(s => s.leaf.filter(l => s.me.exists(l.canInvite)).map(_.id)).distinct.map(_.map(leaf => div(cls := "invite", inviteForm(leaf), groupSection(leaf)))),
+    child.maybe <-- state.map(s => s.leaf.filter(s.canRename).map(l => (l.id, l.path))).distinct.map(_.map(renameForm)),
     child.maybe <-- state.map(_.self).distinct.map(_.map(you)),
     p(cls := "muted", texts.earlyVersion),
   )
@@ -102,6 +103,28 @@ class MembersPanel(state: Signal[ClientState], language: Language, tell: Input =
       ),
       button(tpe := "submit", texts.createGroupLink, disabled <-- chosen.combineWith(canInvite).map((n, can) => n.isEmpty || !can)),
       onSubmit.preventDefault.compose(_.withCurrentValueOf(chosen)) --> ((_, n) => n.foreach(n => tell(Input.InviteGroup(leaf, n)))),
+    )
+
+  private def renameForm(leaf: LeafId, path: Path): HtmlElement =
+    val typed = Var(path.name)
+    val name = typed.signal.map(Path.nameFrom(_, space = "_"))
+    form(
+      cls := "rename",
+      h2(texts.rename),
+      input(
+        aria.label := texts.nameOfChannel,
+        autoComplete := "off",
+        autoCapitalize := "none",
+        spellCheck := false,
+        maxLength := Path.MaxNameLength,
+        controlled(value <-- typed, onInput.mapToValue --> typed),
+      ),
+      p(cls := "muted", child.text <-- name.map(n => if n.isEmpty || n == path.name then texts.renameHow else (path.branch / n).text)),
+      button(
+        tpe := "submit", texts.doRename,
+        disabled <-- name.combineWith(state.map(_.isOnline).distinct).map((n, isOnline) => n.isEmpty || n == path.name || !isOnline),
+      ),
+      onSubmit.preventDefault.compose(_.withCurrentValueOf(name)) --> ((_, n) => tell(Input.Rename(leaf, n))),
     )
 
   private def date(at: Millis): String =

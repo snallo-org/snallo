@@ -39,6 +39,7 @@ case class OpenInvite(inviteFor: InviteFor, at: Millis, nbrOfJoined: Int = 0):
   */
 enum Change:
   case LeafCreated(leaf: Leaf, at: Millis)
+  case LeafMoved(leaf: LeafId, path: Path, at: Millis)
   case InviteCreated(codeHash: String, inviteFor: InviteFor, at: Millis)
   /** Someone is new to snallo, and gets a leaf for notes. All in one change, so that a crash cannot leave a half.
     * @param joined the leaf that the invitation was for, if any
@@ -70,6 +71,7 @@ case class Registry(
 
   def updated(change: Change): Registry = change match
     case LeafCreated(leaf, _) => withLeaf(leaf)
+    case LeafMoved(leaf, path, _) => leaves.get(leaf).fold(this)(l => withLeaf(l.movedTo(path)))
     case InviteCreated(codeHash, inviteFor, at) =>
       copy(openInvites = openInvites + (codeHash -> OpenInvite(inviteFor, at)))
     case SnallianJoined(codeHash, snallian, invitedBy, client, me, joined, at) =>
@@ -107,7 +109,8 @@ case class Registry(
 
   def isTaken(userId: UserId): Boolean = snallians.values.exists(_.userId == userId)
 
-  def leafAt(path: Path): Option[Leaf] = leaves.values.find(_.path == path)
+  /** Also if the leaf was there before, so that an old link never leads to something else. */
+  def leafAt(path: Path): Option[Leaf] = leaves.values.find(_.hasBeenAt(path))
 
   /** In an order that is always the same. */
   def leavesSeenBy(snallian: SnallianId): Seq[Leaf] =

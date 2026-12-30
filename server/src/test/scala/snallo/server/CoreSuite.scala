@@ -195,6 +195,58 @@ class CoreSuite extends munit.FunSuite:
     isFailed(create("/snallian/alma/more"), NotAllowed)
     assertEquals(f.restored, f.state.registry)
 
+  test("renameChannel: everything follows with, the members are told, and the old path stays taken"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, _), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"), f.newSnallian("Eve"))
+    val family = f.create(alma, "/snallian/alma/family")
+    val code = f.inviteTo(family, alma, "Eve")
+    f.answers(bo, ToServer.JoinLeaf(f.inviteTo(family, alma, "Bo")))
+    f.send(bo, snall(family, "1", "hi"))
+    f.send(alma, ToServer.MarkRead(family, EntryNr(1)))
+    val (old, renamed) = (Tree.home(UserId("alma")) / "family", Tree.home(UserId("alma")) / "new-family")
+    val effects = f.send(alma, ToServer.RenameLeaf(family, "new-family"))
+    for c <- Seq(alma, bo) do
+      val heard = effects.collect { case Send(`c`, m) => m }
+      assertEquals(heard.collect { case ToClient.LeafChanged(l) => (l.id, l.path, l.earlierPaths, l.members.size) }, Vector((family, renamed, Seq(old), 2)))
+      assertEquals(heard.collect { case ToClient.Entries(_, Seq(Entry(nr, Event.Moved(by, _, from, to))), last) => (nr, by, from, to, last) },
+        Vector((EntryNr(2), almaIn.snallian, old, renamed, EntryNr(2))))
+    assert(!effects.exists { case Send(`eve`, _) => true; case _ => false })
+    assertEquals(f.state.bookmark(almaIn.snallian, family), EntryNr(2)) // she knows about it herself
+    assertEquals(f.answers(eve, ToServer.LookAtInvite(code)), Vector(ToClient.InviteFound(code, InviteInfo.ForPerson(Some("Alma"), Some(renamed)))))
+    f.answers(eve, ToServer.JoinLeaf(code))
+    assertEquals(f.state.registry.leaves(family).members.size, 3)
+    assertEquals(f.state.logs(family).entries.size, 2)
+    // The old name cannot lead to something else, but the channel can get it back.
+    isFailed(f.answers(alma, ToServer.CreateLeaf(old, LeafType.Channel)), PathTaken)
+    val other = f.create(alma, "/snallian/alma/other")
+    for name <- Seq("family", "new-family", "me") do isFailed(f.answers(alma, ToServer.RenameLeaf(other, name)), PathTaken)
+    f.send(alma, ToServer.RenameLeaf(family, "family"))
+    assertEquals(f.state.registry.leaves(family).earlierPaths, Seq(renamed))
+    assertEquals(f.send(alma, ToServer.RenameLeaf(family, "family")).size, 1) // already so
+    assertEquals(f.restored, f.state.registry)
+
+  test("renameChannel: only the owner can, only to a good name, and not again and again"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Bo"), f.newSnallian("Eve"))
+    val family = f.create(alma, "/snallian/alma/family")
+    f.answers(bo, ToServer.JoinLeaf(f.inviteTo(family, alma, "Bo")))
+    isFailed(f.answers(bo, ToServer.RenameLeaf(family, "mine")), NotAllowed)
+    isFailed(f.answers(eve, ToServer.RenameLeaf(family, "mine")), UnknownLeaf)
+    for bad <- Seq("", "Å", "a/b", "-a", "dm", "x" * 31) do isFailed(f.answers(alma, ToServer.RenameLeaf(family, bad)), NotAllowed)
+    for leaf <- Seq(almaIn.leaves.head.id, f.help) do isFailed(f.answers(alma, ToServer.RenameLeaf(leaf, "mine")), NotAllowed)
+    def rename(name: String) =
+      f.answers(alma, ToServer.RenameLeaf(family, name))
+      assertEquals(f.state.registry.leaves(family).path.name, name)
+    for i <- 1 to Protocol.MaxNbrOfEarlierPaths do rename(s"n$i")
+    isFailed(f.answers(alma, ToServer.RenameLeaf(family, "more")), NotAllowed)
+    rename("family") // back to one of them
+    // Someone who has lost the branch still owns the channel, but does not decide about names in the branch.
+    f.giveTopBranch(Path("friends"), almaIn.snallian)
+    val all = f.create(alma, "/friends/all")
+    f.giveTopBranch(Path("friends"), boIn.snallian)
+    isFailed(f.answers(alma, ToServer.RenameLeaf(all, "mine")), NotAllowed)
+    assertEquals(f.restored, f.state.registry)
+
   test("chooseUserId: a taken or reserved userid gets a suggestion, and cannot be used"):
     val f = Fixture()
     val (_, _) = f.newSnallian("Alma")

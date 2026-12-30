@@ -16,8 +16,11 @@ enum LeafType:
 /** Something in the Snallo Tree. The path tells who can see it, see `Tree`.
   * @param owner   nobody if it belongs to snallo itself
   * @param members also the owner. Empty if it is for everyone.
+  * @param earlierPaths where it has been before. They still lead to it, and nothing else can be there.
   */
-case class Leaf(id: LeafId, path: Path, leafType: LeafType, owner: Option[SnallianId], members: Seq[SnallianId]):
+case class Leaf(
+  id: LeafId, path: Path, leafType: LeafType, owner: Option[SnallianId], members: Seq[SnallianId], earlierPaths: Seq[Path] = Seq.empty
+):
   def audience: Audience = Tree.audience(path)
 
   def isForEveryone: Boolean = audience == Audience.Everyone
@@ -25,6 +28,19 @@ case class Leaf(id: LeafId, path: Path, leafType: LeafType, owner: Option[Snalli
   def canBeSeenBy(snallian: SnallianId): Boolean = isForEveryone || members.contains(snallian)
 
   def canInvite(snallian: SnallianId): Boolean = owner.contains(snallian) && audience == Audience.Members
+
+  /** Now or before. */
+  def hasBeenAt(p: Path): Boolean = path == p || earlierPaths.contains(p)
+
+  def movedTo(newPath: Path): Leaf = copy(path = newPath, earlierPaths = (earlierPaths :+ path).filterNot(_ == newPath))
+
+  /** The leaf after it has got another name in the same branch, if the Snallian may do that.
+    * @param ownBranches where the Snallian can create leaves
+    */
+  def renamed(name: String, by: SnallianId, ownBranches: Seq[Path]): Option[Leaf] =
+    val newPath = path.branch / name
+    val hasRoom = hasBeenAt(newPath) || earlierPaths.size < Protocol.MaxNbrOfEarlierPaths
+    Option.when(canInvite(by) && Tree.mayCreate(ownBranches, newPath) && hasRoom)(movedTo(newPath))
 
 /** A link that many can use to join a leaf. The owner of the leaf can see it, and how many who have used it.
   * @param until the link does not work after this
@@ -42,6 +58,8 @@ enum Content:
 enum Event:
   /** A snall, which is what a message on snallo is called. */
   case Snalled(by: SnallianId, at: Millis, sendId: SendId, content: Content)
+  /** The leaf has got another path. */
+  case Moved(by: SnallianId, at: Millis, from: Path, to: Path)
 
 /** A numbered line in an EventLog: an event and its place in the log.
   * A snall is referred to by the number of the entry where it was sent.

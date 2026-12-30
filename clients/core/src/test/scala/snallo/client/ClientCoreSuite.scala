@@ -138,6 +138,26 @@ class ClientCoreSuite extends munit.FunSuite:
       assertEquals(f.receive(Input.CreateChannel(path)), Vector.empty) // it is there already
       assertEquals(f.state.place, Some(path))
 
+  test("renameChannel: the user stays in the channel, and the old path still leads there"):
+    val f = online()
+    f.state = f.state.copy(leaves = Vector(almasMe, family))
+    f.receive(Input.GoTo(Some(family.path)))
+    assert(f.state.canRename(family) && !f.state.canRename(almasMe) && !f.state.canRename(help))
+    assert(!f.state.copy(branches = Vector.empty).canRename(family) && !f.state.copy(me = Some(bo.id)).canRename(family))
+    assertEquals(f.receive(Input.Rename(family.id, "cousins")), Vector(Effect.Send(ToServer.RenameLeaf(family.id, "cousins"))))
+    val renamed = family.movedTo(family.path.branch / "cousins")
+    assertEquals(f.hear(ToClient.LeafChanged(renamed)), Vector.empty)
+    assertEquals(f.state.leaf, Some(renamed))
+    f.receive(Input.GoTo(None))
+    for path <- Seq(renamed.path, family.path) do
+      f.receive(Input.GoTo(Some(path)))
+      assertEquals(f.state.leaf, Some(renamed))
+    // Someone who has said yes to the old name comes there too.
+    val invited = online()
+    invited.state = invited.state.copy(leaves = Vector(almasMe), awaited = Some(family.path))
+    invited.hear(ToClient.LeafChanged(renamed))
+    assertEquals(invited.state.leaf, Some(renamed))
+
   test("channelOwner: the user is told if a channel could not be created, or if it is not known"):
     val (refused, lost) = (online(), online())
     for f <- Seq(refused, lost) do f.receive(Input.CreateChannel(Tree.home(alma.userId) / "other"))

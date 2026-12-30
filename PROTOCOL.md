@@ -1,6 +1,6 @@
 # snallo protocol
 
-**Status: version 2 (2026-12-29).** It may change without a new version number until alpha is released. The messages are defined in
+**Status: version 3 (2026-12-30).** It may change without a new version number until alpha is released. The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
 [`model.scala`](common/src/main/scala/snallo/model.scala).
 
@@ -26,6 +26,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `AskForMailLink` | `address`, `language` | Send a link by mail to someone who has lost all clients. Before signing in. The answer is the same whether the address is known or not. |
 | `JoinLeaf` | `code` | Use an invitation to a leaf, for someone who already is a Snallian. |
 | `CreateLeaf` | `path`, `leafType` | Create a leaf in one's own branch. |
+| `RenameLeaf` | `leaf`, `name` | Give a leaf another name in the same branch. Only its owner may do this, and only in a branch where the owner can create leaves. |
 | `Invite` | `leaf`, `name` | Create an invitation to a leaf. Only its owner may do this. |
 | `InviteGroup` | `leaf`, `maxNbrOfPeople` | Create an invitation to a leaf that many can use. It replaces the one before, if any. Only the owner of the leaf may do this. |
 | `CloseGroupInvite` | `leaf` | The invitation for a group cannot be used any more. |
@@ -40,7 +41,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `MarkRead` | `leaf`, `nr` | The Snallian has seen everything up to and including number `nr`. |
 
 ```json
-{"type":"Hello","version":2}
+{"type":"Hello","version":3}
 {"type":"LookAtInvite","code":"kX3v"}
 {"type":"CheckUserId","code":"kX3v","userId":"alma"}
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B","profile":{"userId":"alma","name":"Alma"}}
@@ -49,6 +50,7 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"AskForMailLink","address":"alma@example.org","language":"sv"}
 {"type":"JoinLeaf","code":"kX3v"}
 {"type":"CreateLeaf","path":"/snallian/alma/family","leafType":"Channel"}
+{"type":"RenameLeaf","leaf":"c1","name":"cousins"}
 {"type":"Invite","leaf":"c1","name":"Bo"}
 {"type":"InviteGroup","leaf":"c1","maxNbrOfPeople":40}
 {"type":"CloseGroupInvite","leaf":"c1"}
@@ -76,7 +78,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `MailCodeSent` | `address` | Answer to `SetMail`. The address is written in small letters. |
 | `MailChanged` | `address` | Your confirmed mail address, or null if there is none. Comes after `SignedIn` if there is one, and to all your clients when it changes. Nobody else is told. |
 | `Introduced` | `snallians` | Snallians that the client may not know about. It comes before anything that refers to them. |
-| `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member. |
+| `LeafChanged` | `leaf` | A leaf that is new to this Snallian, or that has a new member or another path. `earlierPaths` is left out if there are none. |
 | `Invited` | `name`, `code` | Answer to `Invite`, `InviteGroup` and `InviteClient`: who it is for (the path of the leaf for a group), and the code to put in the link. |
 | `GroupInviteChanged` | `leaf`, `invite` | The invitation for a group: its code, how many can join, how many have joined, and the last time it works. Null if there is none. Only sent to the owner of the leaf. |
 | `Entries` | `leaf`, `entries`, `lastNr` | New entries, or the answer to a `Read` message, oldest first. `lastNr` is the newest number in the leaf. |
@@ -84,7 +86,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
-{"type":"Welcome","version":2,"challenge":"9fQz","canMail":true}
+{"type":"Welcome","version":3,"challenge":"9fQz","canMail":true}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
@@ -96,10 +98,12 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"MailChanged","address":null}
 {"type":"Introduced","snallians":[{"id":"m2","userId":"bo","name":"Bo"}]}
 {"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/family","leafType":"Channel","owner":"m1","members":["m1","m2"]}}
+{"type":"LeafChanged","leaf":{"id":"c1","path":"/snallian/alma/cousins","leafType":"Channel","owner":"m1","members":["m1","m2"],"earlierPaths":["/snallian/alma/family"]}}
 {"type":"Invited","name":"Bo","code":"kX3v"}
 {"type":"GroupInviteChanged","leaf":"c1","invite":{"code":"kX3v","maxNbrOfPeople":40,"nbrOfJoined":3,"until":1798646400000}}
 {"type":"GroupInviteChanged","leaf":"c1","invite":null}
 {"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
+{"type":"Entries","leaf":"c1","entries":[{"nr":43,"event":{"type":"Moved","by":"m1","at":1798041600000,"from":"/snallian/alma/family","to":"/snallian/alma/cousins"}}],"lastNr":43}
 {"type":"MarkedRead","leaf":"c1","nr":42}
 {"type":"Failed","reason":"BadInvite","sendId":null}
 {"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
@@ -121,6 +125,8 @@ an `id` that never changes, and a **path** that says where it is and who can see
   have `-`, so that two people are not mistaken for each other.
 - Snallians can create leaves directly in their own branch, such as `/snallian/alma`, and in top branches that they have been given.
   They own what they create.
+- An owner can give a leaf another name. Its earlier paths still lead to it, and nothing else can be created there. What has happened is
+  also written in the leaf, as the event `Moved`.
 - A leaf that a Snallian may not see gives the same answer as one that does not exist: `UnknownLeaf`.
 - The path is also the address in the web browser.
 
@@ -131,6 +137,7 @@ an `id` that never changes, and a **path** that says where it is and who can see
 | The text of a snall | 4000 UTF-16 units |
 | The name of a person | 40 UTF-16 units |
 | Leaves that one Snallian owns | 100 |
+| Other paths that a leaf has had | 20 |
 | `sendId` | 64 UTF-16 units |
 | Age of an invitation | 7 days |
 | Age of a link that is sent by mail | 60 minutes |

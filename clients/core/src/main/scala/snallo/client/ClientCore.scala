@@ -36,6 +36,8 @@ enum Input:
   case GoTo(place: Option[Path])
   /** Create a channel in one of one's own branches. */
   case CreateChannel(path: Path)
+  /** Give a channel another name in the same branch. */
+  case Rename(leaf: LeafId, name: String)
   case AcceptOffer
   case DeclineOffer
   case Invite(leaf: LeafId, name: String)
@@ -163,6 +165,9 @@ object ClientCore:
       if state.leaves.exists(_.path == path) then (state.copy(place = Some(path)), Vector.empty)
       else if state.isOnline then ask(state.copy(awaited = Some(path)), now, ToServer.CreateLeaf(path, LeafType.Channel))
       else (state, Vector.empty)
+
+    case Input.Rename(leaf, name) =>
+      if state.isOnline then ask(state, now, ToServer.RenameLeaf(leaf, name)) else (state, Vector.empty)
 
     case Input.AcceptOffer => state.offer match
       case Some(offer) if state.isOnline =>
@@ -301,7 +306,7 @@ object ClientCore:
 
     case ToClient.LeafChanged(leaf) =>
       val isNew = !state.leaves.exists(_.id == leaf.id)
-      val isAwaited = state.awaited.contains(leaf.path)
+      val isAwaited = state.awaited.exists(leaf.hasBeenAt)
       val next = state.copy(
         leaves = state.leaves.filterNot(_.id == leaf.id) :+ leaf,
         place = if isAwaited then Some(leaf.path) else state.place,
@@ -374,7 +379,7 @@ object ClientCore:
       case Joined(_, code) => code
       case _               => None
     // The connection may have been lost after the leaf was created or joined, but before the client was told.
-    val found = state.awaited.filter(path => in.leaves.exists(_.path == path))
+    val found = state.awaited.filter(path => in.leaves.exists(_.hasBeenAt(path)))
     val save = state.access match
       case Joined(in.client, _) => Vector.empty
       case _                    => Vector(SaveClient(in.client))

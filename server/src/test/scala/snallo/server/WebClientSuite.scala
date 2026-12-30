@@ -141,6 +141,35 @@ class WebClientSuite extends BrowserSuite:
     phone.eval("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")
     for tab <- Seq(phone, computer) do tab.waitFor("document.title == 'snallo'")
 
+  browserTest("renameChannel: the owner changes the name, and both stay in the channel"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newClient(1280, 800, languages = "sv-SE"), link, connected = "Ansluten")
+    create(alma, "Fest")
+    waitForPlace(alma, "/snallian/alma/fest")
+    val bo = browser.newClient(390, 844, isPhone = true).open(invite(alma, "Bo"))
+    bo.write(".join input[name=name]", "Bo")
+    bo.click(".front button.main")
+    waitForPlace(bo, "/snallian/alma/fest")
+    say(bo, "Hej!")
+    waitForTexts(alma, "Hej!")
+    assert(bo.isTrue("!document.querySelector('.rename')"))
+    assert(alma.isTrue("document.querySelector('.rename button').disabled"))
+    alma.write(".rename input", "-Öst 2")
+    alma.waitForText("/snallian/alma/fest-ost_2")
+    alma.savePicture("rename")
+    alma.click(".rename button")
+    for tab <- Seq(alma, bo) do waitForPlace(tab, "/snallian/alma/fest-ost_2")
+    alma.waitForText("Alma bytte namn på kanalen från fest till fest-ost_2")
+    bo.waitForText("Alma changed the name of the channel from fest to fest-ost_2")
+    say(bo, "Bra namn!")
+    waitForTexts(alma, "Hej!", "Bra namn!")
+    alma.savePicture("renamed-wide")
+    bo.savePicture("renamed-narrow")
+    bo.go(bo.eval("location.origin").str + "/snallian/alma/fest") // an old bookmark
+    waitForPlace(bo, "/snallian/alma/fest-ost_2")
+
   browserTest("inviteGroup, topBranch: friends join a channel in a top branch with the same link, until it is closed"): f =>
     import f.*
     val (almasLink, bosLink) = (server.adminLink("Alma"), server.adminLink("Bo"))

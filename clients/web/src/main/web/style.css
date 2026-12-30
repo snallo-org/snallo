@@ -127,6 +127,7 @@ input, textarea, select {
 .earlier, .empty { align-self: center; }
 .empty { max-width: 28rem; text-align: center; }
 .day { align-self: center; margin: .75rem 0 .25rem; color: var(--muted); font-size: .85rem; }
+.note { max-width: 28rem; text-align: center; overflow-wrap: anywhere; }
 .snall {
   align-self: flex-start;
   max-width: min(85%, 36rem);

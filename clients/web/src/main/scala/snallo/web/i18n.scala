@@ -98,6 +98,10 @@ trait Texts:
   def groupLink: String
   def groupLinkHow(maxNbrOfPeople: Int): String
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String): String
+  def rename: String
+  def renameHow: String
+  def doRename: String
+  def moved(by: String, from: Path, to: Path): String
   def showLink: String
   def closeLink: String
   def clientLink: String
@@ -227,6 +231,10 @@ object EnglishTexts extends Texts:
     s"Send it only to the group, for example by mail. Up to $maxNbrOfPeople can join with it, within ${Protocol.InviteDays} days. Whoever has the link can get in, so do not put it on a web page. You can see it again and close it under Members."
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined of $maxNbrOfPeople have joined with the link. It works until $until."
+  val rename        = "Name of the channel"
+  val renameHow     = "If you change it, old links and addresses still work."
+  val doRename      = "Change the name"
+  def moved(by: String, from: Path, to: Path) = s"$by changed the name of the channel from ${from.name} to ${to.name}"
   val showLink      = "Show the link"
   val closeLink     = "Close the link"
   val clientLink    = "Link for one more client"
@@ -372,6 +380,10 @@ object SwedishTexts extends Texts:
     s"Skicka den bara till gruppen, till exempel med mejl. Högst $maxNbrOfPeople kan gå med via den, inom ${Protocol.InviteDays} dagar. Den som har länken kommer in, så lägg inte ut den på en webbsida. Du kan se den igen och stänga den under Medlemmar."
   def groupStatus(nbrOfJoined: Int, maxNbrOfPeople: Int, until: String) =
     s"$nbrOfJoined av $maxNbrOfPeople har gått med via länken. Den fungerar till och med $until."
+  val rename        = "Kanalens namn"
+  val renameHow     = "Om du byter namn fungerar gamla länkar och adresser fortfarande."
+  val doRename      = "Byt namn"
+  def moved(by: String, from: Path, to: Path) = s"$by bytte namn på kanalen från ${from.name} till ${to.name}"
   val showLink      = "Visa länken"
   val closeLink     = "Stäng länken"
   val clientLink    = "Länk till en klient till"

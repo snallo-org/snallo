@@ -10,25 +10,40 @@ enum Row:
   case Day(date: String)
   /** @param isFirst if the previous snall is from someone else, or from another day */
   case Written(nr: EntryNr, by: String, isOwn: Boolean, isFirst: Boolean, time: String, text: String)
+  /** Something that has happened to the channel. */
+  case Note(nr: EntryNr, by: String, time: String, from: Path, to: Path)
   case Waiting(outgoing: Outgoing, isOnline: Boolean)
 
   /** The same for as long as the row is shown, and different for all rows. */
   def key: String = this match
     case Day(date)              => s"day $date"
     case Written(nr, _, _, _, _, _) => s"nr ${nr.value}"
+    case Note(nr, _, _, _, _)   => s"nr ${nr.value}"
     case Waiting(outgoing, _)   => s"waiting ${outgoing.sendId.value}"
 
 object Row:
   def all(state: ClientState, leaf: LeafId, language: Language): Vector[Row] =
     val rows = Vector.newBuilder[Row]
-    var previous = Option.empty[(String, SnallianId)]
-    for case Entry(nr, Event.Snalled(by, at, _, Content.Plain(text))) <- state.history(leaf).entries do
+    var (previousDay, previousBy) = ("", Option.empty[SnallianId])
+    for Entry(nr, event) <- state.history(leaf).entries do
+      val (by, at) = event match
+        case Event.Snalled(by, at, _, _) => (by, at)
+        case Event.Moved(by, at, _, _)   => (by, at)
       val date = new js.Date(at.value.toDouble)
       val day = dayFormats(language).format(date).asInstanceOf[String]
-      if !previous.exists(_._1 == day) then rows += Day(day)
+      val time = timeFormat.format(date).asInstanceOf[String]
       val name = state.snallian(by).fold(language.texts.unknown)(_.name)
-      rows += Written(nr, name, state.me.contains(by), !previous.contains((day, by)), timeFormat.format(date).asInstanceOf[String], text)
-      previous = Some((day, by))
+      if previousDay != day then
+        rows += Day(day)
+        previousBy = None
+      event match
+        case Event.Snalled(_, _, _, Content.Plain(text)) =>
+          rows += Written(nr, name, state.me.contains(by), !previousBy.contains(by), time, text)
+          previousBy = Some(by)
+        case Event.Moved(_, _, from, to) =>
+          rows += Note(nr, name, time, from, to)
+          previousBy = None
+      previousDay = day
     rows ++= state.outbox.filter(_.leaf == leaf).map(Waiting(_, state.isOnline))
     rows.result()
 

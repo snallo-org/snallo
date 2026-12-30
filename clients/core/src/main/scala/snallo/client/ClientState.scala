@@ -55,13 +55,16 @@ case class ClientState(
   /** Who uses this client. */
   def self: Option[Snallian] = me.flatMap(snallian)
 
-  /** The leaf with this path, or if it is a branch, one of the leaves in it: preferably that for notes to oneself. */
+  /** The leaf that has or has had this path, or if it is a branch, one of the leaves in it: preferably that for notes to oneself. */
   def leafAt(path: Path): Option[Leaf] =
-    leaves.find(_.path == path).orElse:
+    leaves.find(_.hasBeenAt(path)).orElse:
       leaves.filter(_.path.isIn(path)).sortBy(l => (!Tree.isMe(l.path), l.path.text)).headOption
 
   /** What is shown. None if there is nothing at the place, or nothing that this Snallian may see. */
   def leaf: Option[Leaf] = place.orElse(self.map(s => Tree.me(s.userId))).flatMap(leafAt)
+
+  /** If this Snallian owns the leaf, and still has the branch that it is in. */
+  def canRename(leaf: Leaf): Boolean = me.exists(leaf.canInvite) && branches.contains(leaf.path.branch)
 
   def history(leaf: LeafId): History = histories.getOrElse(leaf, History())
 

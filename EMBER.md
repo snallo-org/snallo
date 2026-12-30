@@ -40,6 +40,8 @@ someone has committed since; read `git log` too.
 - When joining, it says that the idea is to use real names. Decided by the founder on 2026-12-29.
 - The name `dm` is kept free in the branch of each Snallian since 2026-12-30, for direct messages. They are not built yet, see
   `directMessage` in `FEATURES.md` in `snallo-reqt`.
+- The owner of a channel can change its name (`RenameLeaf`). Earlier paths still lead to it. This is protocol version 3: a client
+  with version 2 is told to load the page again. Built 2026-12-30, not deployed yet.
 - Channels and top branches can have `-` in their names since 2026-12-30, but a userid cannot. A client that was opened before
   that version does not understand such a path, and has to be reloaded.
 - **Version 7459557 runs at `app.snallo.org` since 2026-12-30**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.

@@ -42,12 +42,14 @@ class StoreSuite extends munit.FunSuite:
     Change.TopBranchGiven(snallo.Path("friends"), alma.id, at),
     Change.TopBranchGiven(snallo.Path("others"), bo.id, at),
     Change.TopBranchTakenBack(snallo.Path("others"), at),
+    Change.LeafMoved(channel.id, snallo.Path.read("/snallian/asa/cousins").get, at),
   )
   private def entry(nr: Int) =
     Entry(EntryNr(nr), Event.Snalled(alma.id, at, SendId(s"s$nr"), Content.Plain(s"line one\nline two \u2028 åäö 中文 $nr")))
+  private val moved = Entry(EntryNr(3), Event.Moved(alma.id, at, snallo.Path("a"), snallo.Path("b")))
 
   dirs.test("savedHistory: everything is back after a restart"): dir =>
-    val entries = (1 to 3).map(entry).toVector
+    val entries = (1 to 2).map(entry).toVector :+ moved
     withStore(dir): store =>
       val states = StateStore(store)
       assertEquals(states.load(), Right(State()))
@@ -60,6 +62,7 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(state.registry, changes.foldLeft(Registry())(_.updated(_)))
       assertEquals(state.registry.clients.size, 3)
       assertEquals(state.registry.leaves(channel.id).members, Seq(alma.id, bo.id))
+      assertEquals(state.registry.leaves(channel.id).earlierPaths, Seq(channel.path))
       assertEquals(state.registry.openInvites.size, 0)
       assertEquals(state.bookmarks, Map(alma.id -> Map(channel.id -> EntryNr(2), me.id -> EntryNr(0)))) // not further than there is
       assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog()))
