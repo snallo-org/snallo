@@ -377,6 +377,63 @@ class CoreSuite extends munit.FunSuite:
     for id <- Seq(family, f.help, almaIn.leaves.head.id) do isFailed(f.answers(alma, ToServer.CloseDirect(id)), NotAllowed)
     assertEquals(f.restored, f.state.registry)
 
+  test("editSnall, deleteSnall: everyone sees the change, and nobody can be sent what the snall said before"):
+    val f = Fixture()
+    val ((alma, almaIn), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Eve"))
+    val family = f.create(alma, "/snallian/alma/family")
+    val (bo, _) = f.newSnallian("Bo", Some(almaIn.snallian), Some(family))
+    f.send(alma, snall(family, "1", "helo"))
+    f.send(alma, snall(family, "2", "oops"))
+    val (first, second) = (EntryNr(1), EntryNr(2))
+    val edited = f.send(alma, ToServer.EditSnall(family, first, text("hello")))
+    val deleted = f.send(alma, ToServer.DeleteSnall(family, second))
+    for c <- Seq(alma, bo) do
+      assert(to(c, edited).exists { case ToClient.Entries(_, Seq(Entry(nr, Event.Edited(_, _, `first`, _))), last) => nr == last; case _ => false })
+      assert(to(c, deleted).exists { case ToClient.Entries(_, Seq(Entry(_, Event.Deleted(_, _, `second`))), _) => true; case _ => false })
+    assertEquals(to(eve, edited ++ deleted), Vector.empty)
+    for question <- Seq(ToServer.ReadLatest(family, 10), ToServer.ReadAfter(family, EntryNr(0), 10), ToServer.ReadBefore(family, EntryNr(9), 10)) do
+      val answer = f.answers(bo, question).toString
+      assert(answer.contains("hello") && !answer.contains("helo)") && !answer.contains("oops"), answer)
+    // Sent again by a client that did not get an answer the first time.
+    assert(!f.answers(alma, snall(family, "2", "oops")).toString.contains("oops"))
+    assertEquals(f.state.logs(family).entries.size, 4)
+
+  test("editSnall, deleteSnall: only one's own snalls, and only what can be changed"):
+    val f = Fixture()
+    val ((alma, almaIn), (eve, _)) = (f.newSnallian("Alma"), f.newSnallian("Eve"))
+    val family = f.create(alma, "/snallian/alma/family")
+    val (bo, _) = f.newSnallian("Bo", Some(almaIn.snallian), Some(family))
+    f.send(alma, snall(family, "1", "hi"))
+    val nr = EntryNr(1)
+    def changes(nr: EntryNr) = Seq(ToServer.EditSnall(family, nr, text("ha")), ToServer.DeleteSnall(family, nr))
+    for m <- changes(nr) do
+      isFailed(f.answers(bo, m), NotAllowed)
+      isFailed(f.answers(eve, m), UnknownLeaf)
+    for nr <- Seq(0L, -1L, 2L, Long.MaxValue, (1L << 32) + 1); m <- changes(EntryNr(nr)) do isFailed(f.answers(alma, m), NotAllowed)
+    for content <- Seq(text(" "), text("x" * (Protocol.MaxTextLength + 1)), Content.Deleted(Millis(1))) do
+      isFailed(f.answers(alma, ToServer.EditSnall(family, nr, content)), BadMessage)
+    isFailed(f.answers(alma, ToServer.Snall(family, SendId("2"), Content.Deleted(Millis(1)))), BadMessage, Some(SendId("2")))
+    assertEquals(to(bo, f.send(alma, ToServer.EditSnall(family, nr, text("hi")))), Vector.empty) // it already says that
+    assertEquals(f.state.logs(family).entries.size, 1)
+    f.send(alma, ToServer.DeleteSnall(family, nr))
+    assertEquals(to(bo, f.send(alma, ToServer.DeleteSnall(family, nr))), Vector.empty)
+    isFailed(f.answers(alma, ToServer.EditSnall(family, nr, text("back"))), NotAllowed)
+    isFailed(f.answers(alma, ToServer.DeleteSnall(family, EntryNr(2))), NotAllowed) // that is where it was deleted
+    assertEquals(f.state.logs(family).entries.size, 2)
+
+  test("deleteSnall: in a closed direct channel snalls can be deleted, but not edited"):
+    val f = Fixture()
+    val ((alma, almaIn), (bo, boIn)) = (f.newSnallian("Alma"), f.newSnallian("Bo"))
+    f.send(alma, ToServer.AskDirect(boIn.snallian))
+    f.send(bo, ToServer.AnswerDirect(almaIn.snallian, isYes = true))
+    val leaf = f.state.registry.directLeaf(almaIn.snallian, boIn.snallian).get.id
+    f.send(alma, snall(leaf, "1", "hi"))
+    val nr = f.state.logs(leaf).lastNr
+    f.send(bo, ToServer.CloseDirect(leaf))
+    isFailed(f.answers(alma, ToServer.EditSnall(leaf, nr, text("ha"))), NotAllowed)
+    f.send(alma, ToServer.DeleteSnall(leaf, nr))
+    assertEquals(f.state.logs(leaf).snall(nr).flatMap(_.content.textIfAny), None)
+
   test("chooseUserId: a taken or reserved userid gets a suggestion, and cannot be used"):
     val f = Fixture()
     val (_, _) = f.newSnallian("Alma")

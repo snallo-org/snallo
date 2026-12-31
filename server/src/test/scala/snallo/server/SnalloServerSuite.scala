@@ -126,7 +126,7 @@ class SnalloServerSuite extends munit.FunSuite:
     new ToServer.Snall(leaf, SendId(sendId), Content.Plain(text))
 
   private def texts(message: ToClient): Seq[String] = message match
-    case ToClient.Entries(_, entries, _) => entries.map(_.event).collect { case Event.Snalled(_, _, _, Content.Plain(s)) => s }
+    case ToClient.Entries(_, entries, _) => entries.map(_.event).collect { case Event.Snalled(_, _, _, Content.Plain(s), _) => s }
     case other => fail(s"unexpected: $other")
 
   directories.test("sendAndReceive, inviteToChannel: what a member writes is shown to the others in the channel, and to nobody else"): dir =>

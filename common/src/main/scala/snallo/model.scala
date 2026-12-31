@@ -68,15 +68,34 @@ case class Bookmark(leaf: LeafId, nr: EntryNr)
 /** What a Snallian has written. The server passes it on without looking inside. */
 enum Content:
   case Plain(text: String)
+  /** The Snallian has deleted it. Only the server writes this. */
+  case Deleted(at: Millis)
+
+  /** None if it has been deleted. */
+  def textIfAny: Option[String] = this match
+    case Plain(text) => Some(text)
+    case Deleted(_)  => None
 
 /** Something that has happened in a leaf. */
 enum Event:
-  /** A snall, which is what a message on snallo is called. */
-  case Snalled(by: SnallianId, at: Millis, sendId: SendId, content: Content)
+  /** A snall, which is what a message on snallo is called.
+    * @param content  what it says now, see `EventLog`
+    * @param editedAt the last time it was edited, if it has been
+    */
+  case Snalled(by: SnallianId, at: Millis, sendId: SendId, content: Content, editedAt: Option[Millis] = None)
   /** The leaf has got another path. */
   case Moved(by: SnallianId, at: Millis, from: Path, to: Path)
   /** Said yes to direct messages. It is the first thing in the channel. */
   case SaidYes(by: SnallianId, at: Millis)
+  /** Changed what an earlier snall says. */
+  case Edited(by: SnallianId, at: Millis, snall: EntryNr, content: Content)
+  /** Deleted an earlier snall. */
+  case Deleted(by: SnallianId, at: Millis, snall: EntryNr)
+
+  /** Something about an earlier snall, and nothing new to read. */
+  def isChange: Boolean = this match
+    case _: (Edited | Deleted) => true
+    case _                     => false
 
 /** A numbered line in an EventLog: an event and its place in the log.
   * A snall is referred to by the number of the entry where it was sent.

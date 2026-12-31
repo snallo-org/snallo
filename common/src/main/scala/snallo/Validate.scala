@@ -7,6 +7,7 @@ object Validate:
 
   def isContentOk(content: Content): Boolean = content match
     case Content.Plain(text) => text.exists(!_.isWhitespace) && text.length <= Protocol.MaxTextLength
+    case Content.Deleted(_)  => false
 
   def isNameOk(name: String): Boolean =
     name.nonEmpty && name == name.trim && name.length <= Protocol.MaxNameLength && !name.exists(_.isControl)

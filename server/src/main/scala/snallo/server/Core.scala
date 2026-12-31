@@ -336,6 +336,17 @@ class Core(env: Env, canMail: Boolean = false):
 
       case Snall(leaf, sendId, content) => snall(state, from, snallian, leaf, sendId, content)
 
+      case EditSnall(leafId, nr, content) =>
+        changeSnall(state, from, snallian, leafId, nr): (leaf, old) =>
+          for
+            _ <- check(!leaf.isClosed && old.content.textIfAny.isDefined, NotAllowed)
+            _ <- check(Validate.isContentOk(content), BadMessage)
+          yield Option.when(old.content != content)(Event.Edited(snallian, env.now(), nr, content))
+      // Also in a closed channel, since what one has written there can still be read.
+      case DeleteSnall(leafId, nr) =>
+        changeSnall(state, from, snallian, leafId, nr): (_, old) =>
+          Right(Option.when(old.content.textIfAny.isDefined)(Event.Deleted(snallian, env.now(), nr)))
+
       case ReadLatest(leaf, maxNbrOfItems)     => read(state, from, snallian, leaf)(_.latest(maxNbrOfItems))
       case ReadAfter(leaf, nr, maxNbrOfItems)  => read(state, from, snallian, leaf)(_.after(nr, maxNbrOfItems))
       case ReadBefore(leaf, nr, maxNbrOfItems) => read(state, from, snallian, leaf)(_.before(nr, maxNbrOfItems))
@@ -513,6 +524,24 @@ class Core(env: Env, canMail: Boolean = false):
               if isNewHere then toAllWhoSee(next, leaf, ToClient.Introduced(snallians(next, Seq(snallian)))) else Vector.empty
             val told = toAllWhoSee(next, leaf, ToClient.Entries(leafId, Seq(entry), entry.nr))
             (next, saved ++ introduced ++ told)
+
+  /** Only the one who wrote a snall can change it.
+    * @param toEvent what to write in the leaf, or nothing if the snall already is as it should be
+    */
+  private def changeSnall(state: State, from: ConnectionId, snallian: SnallianId, leafId: LeafId, nr: EntryNr)(
+    toEvent: (Leaf, Event.Snalled) => Either[Reason, Option[Event]]
+  ): Result =
+    orFailed(state, from):
+      for
+        leaf  <- seen(state, snallian, leafId)
+        log = state.logs(leafId)
+        old   <- log.snall(nr).filter(_.by == snallian).toRight(NotAllowed)
+        event <- toEvent(leaf, old)
+      yield event match
+        case Some(event) =>
+          val (next, saved, entry) = write(state, snallian, leafId, event)
+          (next, saved ++ toAllWhoSee(next, leaf, ToClient.Entries(leafId, Seq(entry), entry.nr)))
+        case None => (state, Vector(Send(from, ToClient.Entries(leafId, Seq(Entry(nr, old)), log.lastNr))))
 
   /** Adds something that a Snallian has done to the log of a leaf. */
   private def write(state: State, by: SnallianId, leaf: LeafId, event: Event): (State, Vector[Effect], Entry) =

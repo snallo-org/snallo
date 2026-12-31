@@ -4,7 +4,7 @@ import language.experimental.safe
 
 object Protocol:
   /** Increased when a change would stop older clients or servers from working. */
-  val Version = 3
+  val Version = 4
 
   val MaxTextLength = 4000
   val MaxNameLength = 40
@@ -64,6 +64,8 @@ enum ToServer:
   case ConfirmMail(code: String)
   case RemoveMail(address: String)
   case Snall(leaf: LeafId, sendId: SendId, content: Content)
+  case EditSnall(leaf: LeafId, snall: EntryNr, content: Content)
+  case DeleteSnall(leaf: LeafId, snall: EntryNr)
   case ReadLatest(leaf: LeafId, maxNbrOfItems: Int)
   case ReadAfter(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)
   case ReadBefore(leaf: LeafId, nr: EntryNr, maxNbrOfItems: Int)

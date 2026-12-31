@@ -78,6 +78,18 @@ class StoreSuite extends munit.FunSuite:
       assertEquals(state.bookmarks, Map(alma.id -> Map(channel.id -> EntryNr(2), me.id -> EntryNr(0)))) // not further than there is
       assertEquals(state.logs, Map(channel.id -> EventLog(entries), me.id -> EventLog(), bosMe.id -> EventLog(), direct.id -> EventLog(Vector(saidYes))))
 
+  dirs.test("editSnall, deleteSnall: snalls are still changed after a restart, and the file is only added to"): dir =>
+    val edited = Entry(EntryNr(3), Event.Edited(alma.id, at, EntryNr(1), Content.Plain("new")))
+    val deleted = Entry(EntryNr(4), Event.Deleted(alma.id, at, EntryNr(2)))
+    withStore(dir): store =>
+      val states = StateStore(store)
+      changes.foreach(states.save)
+      Seq(entry(1), entry(2), edited, deleted).foreach(states.save(channel.id, _))
+    withStore(dir): store =>
+      val log = StateStore(store).load().orFail.logs(channel.id)
+      assertEquals((1 to 2).map(nr => log.snall(EntryNr(nr)).get.content), Seq(Content.Plain("new"), Content.Deleted(at)))
+      assertEquals(store.readAll[Entry](s"leaf-${channel.id.value}"), Right(Vector(entry(1), entry(2), edited, deleted)))
+
   dirs.test("mailAddress: an address that is removed or replaced does not stay on the disk"): dir =>
     val (alma, bo) = (SnallianId("m1"), SnallianId("m2"))
     withStore(dir): store =>

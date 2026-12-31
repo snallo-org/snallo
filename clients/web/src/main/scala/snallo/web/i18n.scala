@@ -143,6 +143,14 @@ trait Texts:
   def waitsForConnection: String
   def notSent: String
   def remove: String
+  def changeSnall: String
+  def edit: String
+  def edited: String
+  def save: String
+  def delete: String
+  def deleteSnall: String
+  def deleteSnallHow: String
+  def deletedSnall: String
   def unknown: String
 
   def settings: String
@@ -314,6 +322,14 @@ object EnglishTexts extends Texts:
   val waitsForConnection = "Will be sent when you are connected"
   val notSent      = "Not sent"
   val remove       = "Remove"
+  val changeSnall  = "Change or copy your snall"
+  val edit         = "Edit"
+  val edited       = "edited"
+  val save         = "Save"
+  val delete       = "Delete"
+  val deleteSnall  = "Delete your snall?"
+  val deleteSnallHow = "Others see that a snall has been deleted, but not what it said. You cannot undo this. The text is removed from the server after 30 days, and from the backups within 90 days."
+  val deletedSnall = "Deleted snall"
   val unknown      = "Unknown"
 
   val settings       = "Settings"
@@ -487,6 +503,14 @@ object SwedishTexts extends Texts:
   val waitsForConnection = "Skickas när du är ansluten"
   val notSent      = "Inte skickat"
   val remove       = "Ta bort"
+  val changeSnall  = "Ändra eller kopiera din snall"
+  val edit         = "Ändra"
+  val edited       = "ändrad"
+  val save         = "Spara"
+  val delete       = "Ta bort"
+  val deleteSnall  = "Ta bort din snall?"
+  val deleteSnallHow = "Andra ser att en snall är borttagen, men inte vad som stod. Du kan inte ångra det. Texten raderas från servern efter 30 dagar, och från backuperna inom 90 dagar."
+  val deletedSnall = "Borttagen snall"
   val unknown      = "Okänd"
 
   val settings       = "Inställningar"

@@ -1,6 +1,6 @@
 # snallo protocol
 
-**Status: version 3 (2026-12-30).** It may change without a new version number until alpha is released. The messages are defined in
+**Status: version 4 (2026-12-31).** It may change without a new version number until alpha is released. The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
 [`model.scala`](common/src/main/scala/snallo/model.scala).
 
@@ -39,13 +39,15 @@ This is how a snallo client talks to the server. The requirements are in
 | `ConfirmMail` | `code` | The code in the mail. |
 | `RemoveMail` | `address` | The Snallian does not want to have this address any more. |
 | `Snall` | `leaf`, `sendId`, `content` | Send a snall, which is what a message on snallo is called. The same `sendId` again gives no duplicate. |
+| `EditSnall` | `leaf`, `snall`, `content` | Change what a snall says. `snall` is the number of its entry. Snallians may only do this with their own. |
+| `DeleteSnall` | `leaf`, `snall` | Delete a snall. Snallians may only do this with their own. |
 | `ReadLatest` | `leaf`, `maxNbrOfItems` | Ask for the newest entries. |
 | `ReadAfter` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly after number `nr`. |
 | `ReadBefore` | `leaf`, `nr`, `maxNbrOfItems` | Ask for the entries directly before number `nr`, to scroll back. |
 | `MarkRead` | `leaf`, `nr` | The Snallian has seen everything up to and including number `nr`. |
 
 ```json
-{"type":"Hello","version":3}
+{"type":"Hello","version":4}
 {"type":"LookAtInvite","code":"kX3v"}
 {"type":"CheckUserId","code":"kX3v","userId":"alma"}
 {"type":"AcceptInvite","code":"kX3v","key":"MFkw","signature":"q80B","profile":{"userId":"alma","name":"Alma"}}
@@ -67,6 +69,8 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"ConfirmMail","code":"123456"}
 {"type":"RemoveMail","address":"alma@example.org"}
 {"type":"Snall","leaf":"c1","sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}
+{"type":"EditSnall","leaf":"c1","snall":42,"content":{"type":"Plain","text":"Hej Bo!"}}
+{"type":"DeleteSnall","leaf":"c1","snall":42}
 {"type":"ReadLatest","leaf":"c1","maxNbrOfItems":50}
 {"type":"ReadAfter","leaf":"c1","nr":41,"maxNbrOfItems":50}
 {"type":"ReadBefore","leaf":"c1","nr":41,"maxNbrOfItems":50}
@@ -95,7 +99,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
-{"type":"Welcome","version":3,"challenge":"9fQz","canMail":true}
+{"type":"Welcome","version":4,"challenge":"9fQz","canMail":true}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
@@ -116,6 +120,10 @@ This is how a snallo client talks to the server. The requirements are in
 {"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej!"}}}],"lastNr":42}
 {"type":"Entries","leaf":"c1","entries":[{"nr":43,"event":{"type":"Moved","by":"m1","at":1798041600000,"from":"/snallian/alma/family","to":"/snallian/alma/cousins"}}],"lastNr":43}
 {"type":"Entries","leaf":"c4","entries":[{"nr":1,"event":{"type":"SaidYes","by":"m2","at":1798041600000}}],"lastNr":1}
+{"type":"Entries","leaf":"c1","entries":[{"nr":44,"event":{"type":"Edited","by":"m1","at":1798041660000,"snall":42,"content":{"type":"Plain","text":"Hej Bo!"}}}],"lastNr":44}
+{"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Plain","text":"Hej Bo!"},"editedAt":1798041660000}}],"lastNr":44}
+{"type":"Entries","leaf":"c1","entries":[{"nr":45,"event":{"type":"Deleted","by":"m1","at":1798041720000,"snall":42}}],"lastNr":45}
+{"type":"Entries","leaf":"c1","entries":[{"nr":42,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"d1-17","content":{"type":"Deleted","at":1798041720000}}}],"lastNr":45}
 {"type":"MarkedRead","leaf":"c1","nr":42}
 {"type":"Failed","reason":"BadInvite","sendId":null}
 {"type":"Failed","reason":"BadMessage","sendId":"d1-17"}
@@ -253,12 +261,25 @@ the last it has, there is a gap, and it has to ask for what is in between.
 
 If a client is unsure whether a snall was sent, it sends it again with the same `sendId`.
 
+## Editing and deleting
+
+A snall that is edited or deleted keeps its number and its place. What has happened is a new entry, `Edited` or `Deleted`, where `snall` is the
+number of the entry of the snall. A client that has that entry changes it: `Edited` gives it a new `content` and `editedAt`, and `Deleted` gives
+it the content `Deleted`.
+
+- The server makes the same change before it answers a `Read` message, also in the entries for earlier edits. So what a snall said before is never sent
+  to anyone. It is still in the file on the server, until it is purged.
+- The answer is the new entry, to everyone who can see the leaf. If the snall already says that, or already is deleted, only the
+  one who asked gets an answer, with the entry of the snall.
+- A snall that is deleted cannot be edited. In a direct channel that is closed, snalls can be deleted but not edited.
+
 ## Unread
 
 The server keeps a **bookmark** for each Snallian and leaf: the number of the last entry that the Snallian has read. What has a
 higher number is unread. A client sends `MarkRead` when it has shown an entry in a window that the user is using, and the server tells all clients of the
 same Snallian with `MarkedRead`. Others are never told how far someone has read.
 
+- `Edited` and `Deleted` have numbers of their own, but a client does not count them as unread.
 - A bookmark only moves forward. A lower number is answered with where the bookmark is.
 - It follows with what Snallians write themselves, if they had read everything before that.
 - Someone who is new in a leaf starts with everything read.

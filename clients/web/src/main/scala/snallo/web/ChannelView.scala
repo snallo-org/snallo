@@ -11,6 +11,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
   private val texts = language.texts
   private val shownRows = state.map(Row.all(_, leaf, language)).distinct
   private val history = state.map(_.history(leaf)).distinct
+  private val menu = SnallMenu(leaf, state, texts, tell)
   private val draft = Var(BrowserStore.loadDraft(leaf))
   private val nbrOfTooMany = draft.signal.map(_.trim.length - Protocol.MaxTextLength)
 
@@ -18,7 +19,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
   private val isAtBottom = Var(true)
   private val lastSeen = Var(0L)
   private val hasNewer = history.combineWith(isAtBottom.signal, lastSeen.signal).map: (h, atBottom, seen) =>
-    !atBottom && h.lastNr.exists(_.value > seen)
+    !atBottom && h.nbrAfter(EntryNr(seen)) > 0
 
   /** Those who have closed the channel, which then nobody can write in. */
   private val closedBy = state.map: s =>
@@ -40,7 +41,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
     child.maybe <-- history.map(_.hasEarlier).distinct.map(Option.when(_)(
       button(cls := "earlier", tpe := "button", texts.earlier, onClick --> (_ => tell(Input.ReadEarlier(leaf))))
     )),
-    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(leaf) && Row.all(s, leaf, language).isEmpty).distinct
+    child.maybe <-- state.map(s => s.isOnline && s.histories.contains(leaf) && !s.history(leaf).hasEarlier && Row.all(s, leaf, language).isEmpty).distinct
       .map(Option.when(_)(p(cls := "empty muted", texts.noSnalls(audience)))),
     children <-- shownRows.split(_.key)((_, first, row) => showRow(first, row)),
     onScroll --> (_ => if !isChanging then scrolled()),
@@ -49,6 +50,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
   val element: HtmlElement = sectionTag(
     cls := "chat",
     log,
+    child.maybe <-- menu.dialog,
     child.maybe <-- closedBy.map(by => Option.when(by.nonEmpty)(
       p(cls := "closed", role := "status", texts.closed(byMe = by.contains(None), byOther = by.flatten.headOption))
     )),
@@ -117,7 +119,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
     dir := "auto",
     controlled(value <-- draft, onInput.mapToValue --> draft),
     // Enter sends, except on a touch screen, where it is a new line and the button sends.
-    onKeyDown.filter(e => e.key == "Enter" && !e.shiftKey && !e.isComposing && !isTouchScreen).preventDefault --> (_ => send()),
+    onKeyDown.filter(ChannelView.isSendKey).preventDefault --> (_ => send()),
     inContext: box =>
       draft.signal --> { _ =>
         // Measuring makes the box low for a moment, which can move the log.
@@ -127,8 +129,6 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
         if wasAtBottom then log.ref.scrollTop = log.ref.scrollHeight
       },
   )
-
-  private def isTouchScreen: Boolean = dom.window.matchMedia("(pointer: coarse)").matches
 
   private def send(): Unit =
     val text = draft.now().trim
@@ -150,8 +150,12 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
         cls("own") := written.isOwn,
         cls("first") <-- current.map(_.isFirst),
         child.maybe <-- current.map(w => Option.when(w.isFirst && !w.isOwn)(div(cls := "by", w.by))),
-        div(cls := "text", written.text),
-        div(cls := "time", written.time),
+        cls("deleted") <-- current.map(_.text.isEmpty),
+        div(cls := "text", child.text <-- current.map(_.text.getOrElse(texts.deletedSnall)).distinct),
+        div(cls := "time", child.text <-- current.map(w => if w.isEdited then s"${w.time} · ${texts.edited}" else w.time).distinct),
+        Option.when(written.isOwn)(
+          child.maybe <-- current.map(_.text).distinct.map(_.map(text => menu.openButton(written.nr, text)))
+        ),
       )
 
     case note: Row.Note =>
@@ -159,8 +163,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
       div(cls := "day note", child.text <-- row.map { case n: Row.Note => n.text; case _ => note.text }.distinct)
 
     case Row.Waiting(outgoing, _) =>
-      val text = outgoing.content match
-        case Content.Plain(text) => text
+      val text = outgoing.content.textIfAny.getOrElse("")
       val isRefused = row.map { case Row.Waiting(o, _) => o.problem.isDefined; case _ => false }.distinct
       val isOnline = row.map { case Row.Waiting(_, online) => online; case _ => false }.distinct
       div(
@@ -173,3 +176,9 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
           button(tpe := "button", texts.remove, onClick --> (_ => tell(Input.Discard(outgoing.sendId))))
         )),
       )
+
+object ChannelView:
+  /** Enter, except on a touch screen, where it is a new line. */
+  def isSendKey(e: dom.KeyboardEvent): Boolean = e.key == "Enter" && !e.shiftKey && !e.isComposing && !isTouchScreen
+
+  private def isTouchScreen: Boolean = dom.window.matchMedia("(pointer: coarse)").matches

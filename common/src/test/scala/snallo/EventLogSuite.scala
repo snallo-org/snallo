@@ -58,3 +58,20 @@ class EventLogSuite extends munit.FunSuite:
   test("askForHelp: it is known who has written"):
     assertEquals(log.writers, Set(alma, bo))
     assert(log.hasSnallBy(bo) && !log.hasSnallBy(SnallianId("m3")))
+
+  private def edited(nr: Long, text: String, at: Long) = Event.Edited(alma, Millis(at), EntryNr(nr), Content.Plain(text))
+
+  test("editSnall, deleteSnall: nothing is left in the log of what a snall said before"):
+    val events = Seq(edited(1, "uno", 5), edited(1, "ein", 6), edited(3, "tre", 7), Event.Deleted(alma, Millis(8), EntryNr(3)))
+    val changed = events.foldLeft(log)((log, event) => log.add(event)._1)
+    assertEquals(changed.snall(EntryNr(1)).map(s => (s.content, s.editedAt)), Some((Content.Plain("ein"), Some(Millis(6)))))
+    assertEquals(changed.snall(EntryNr(2)), log.snall(EntryNr(2)))
+    assertEquals(changed.snall(EntryNr(3)).map(s => (s.content, s.editedAt)), Some((Content.Deleted(Millis(8)), None)))
+    assertEquals(changed.snall(EntryNr(4)), None)
+    val texts = changed.entries.map(_.event).collect:
+      case Event.Snalled(_, _, _, content, _) => content.textIfAny
+      case Event.Edited(_, _, _, content)     => content.textIfAny
+    assertEquals(texts.flatten.toSet, Set("ein", "two"))
+    // The file has what each entry said when it was written.
+    val inFile = log.entries ++ events.zipWithIndex.map((event, i) => Entry(EntryNr(i + 4), event))
+    assertEquals(EventLog.fromFile(inFile), changed)

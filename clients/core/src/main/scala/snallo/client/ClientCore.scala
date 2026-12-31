@@ -29,6 +29,9 @@ enum Input:
   case WokeUp
   case Write(leaf: LeafId, sendId: SendId, text: String)
   case Discard(sendId: SendId)
+  /** Change what one of one's own snalls says. */
+  case Edit(leaf: LeafId, snall: EntryNr, text: String)
+  case Delete(leaf: LeafId, snall: EntryNr)
   case ReadEarlier(leaf: LeafId)
   /** The user has seen everything in the leaf, up to and including this entry. */
   case Seen(leaf: LeafId, nr: EntryNr)
@@ -163,6 +166,13 @@ object ClientCore:
       val next = state.copy(bookmarks = state.bookmarks + (leaf -> nr))
       if state.isOnline then ask(next, now, ToServer.MarkRead(leaf, nr)) else (next, Vector.empty)
     case _: Input.Seen => (state, Vector.empty)
+
+    case Input.Edit(leaf, snall, text) =>
+      val content = Content.Plain(text)
+      if state.isOnline && Validate.isContentOk(content) then ask(state, now, ToServer.EditSnall(leaf, snall, content))
+      else (state, Vector.empty)
+    case Input.Delete(leaf, snall) =>
+      if state.isOnline then ask(state, now, ToServer.DeleteSnall(leaf, snall)) else (state, Vector.empty)
 
     case Input.GoTo(place) => (state.copy(place = place), Vector.empty)
 
@@ -436,7 +446,7 @@ object ClientCore:
     (last, save ++ aboutLink ++ questions ++ snalls)
 
   private def gotEntries(state: ClientState, leaf: LeafId, entries: Vector[Entry], lastNr: EntryNr, now: Long): Result =
-    val confirmed = entries.map(_.event).collect { case Event.Snalled(by, _, sendId, _) if state.me.contains(by) => sendId }.toSet
+    val confirmed = entries.map(_.event).collect { case Event.Snalled(by, _, sendId, _, _) if state.me.contains(by) => sendId }.toSet
     val next = state.copy(
       outbox = state.outbox.filterNot(o => o.leaf == leaf && confirmed(o.sendId)),
       nbrOfFailedAttempts = 0, // not already when signing in, since the network may be too slow for what comes after it

@@ -8,8 +8,10 @@ import scala.scalajs.js.JSConverters.*
 /** Something that is shown in a channel, from the top and down. */
 enum Row:
   case Day(date: String)
-  /** @param isFirst if the previous snall is from someone else, or from another day */
-  case Written(nr: EntryNr, by: String, isOwn: Boolean, isFirst: Boolean, time: String, text: String)
+  /** @param isFirst if the previous snall is from someone else, or from another day
+    * @param text    none if it has been deleted
+    */
+  case Written(nr: EntryNr, by: String, isOwn: Boolean, isFirst: Boolean, time: String, text: Option[String], isEdited: Boolean)
   /** Something that has happened to the channel. */
   case Note(nr: EntryNr, text: String)
   case Waiting(outgoing: Outgoing, isOnline: Boolean)
@@ -17,7 +19,7 @@ enum Row:
   /** The same for as long as the row is shown, and different for all rows. */
   def key: String = this match
     case Day(date)              => s"day $date"
-    case Written(nr, _, _, _, _, _) => s"nr ${nr.value}"
+    case w: Written             => s"nr ${w.nr.value}"
     case Note(nr, _)            => s"nr ${nr.value}"
     case Waiting(outgoing, _)   => s"waiting ${outgoing.sendId.value}"
 
@@ -25,11 +27,13 @@ object Row:
   def all(state: ClientState, leaf: LeafId, language: Language): Vector[Row] =
     val rows = Vector.newBuilder[Row]
     var (previousDay, previousBy) = ("", Option.empty[SnallianId])
-    for Entry(nr, event) <- state.history(leaf).entries do
+    for Entry(nr, event) <- state.history(leaf).entries if !event.isChange do
       val (by, at) = event match
-        case Event.Snalled(by, at, _, _) => (by, at)
+        case Event.Snalled(by, at, _, _, _) => (by, at)
         case Event.Moved(by, at, _, _)   => (by, at)
         case Event.SaidYes(by, at)       => (by, at)
+        case Event.Edited(by, at, _, _)  => (by, at)
+        case Event.Deleted(by, at, _)    => (by, at)
       val date = new js.Date(at.value.toDouble)
       val day = dayFormats(language).format(date).asInstanceOf[String]
       val time = timeFormat.format(date).asInstanceOf[String]
@@ -38,8 +42,8 @@ object Row:
         rows += Day(day)
         previousBy = None
       event match
-        case Event.Snalled(_, _, _, Content.Plain(text)) =>
-          rows += Written(nr, name, state.me.contains(by), !previousBy.contains(by), time, text)
+        case Event.Snalled(_, _, _, content, editedAt) =>
+          rows += Written(nr, name, state.me.contains(by), !previousBy.contains(by), time, content.textIfAny, editedAt.isDefined)
           previousBy = Some(by)
         case Event.Moved(_, _, from, to) =>
           rows += Note(nr, s"$time ${language.texts.moved(name, from, to)}")
@@ -47,6 +51,7 @@ object Row:
         case _: Event.SaidYes =>
           rows += Note(nr, s"$time ${language.texts.saidYes(name)}")
           previousBy = None
+        case _: (Event.Edited | Event.Deleted) => () // seen in the snall itself
       previousDay = day
     rows ++= state.outbox.filter(_.leaf == leaf).map(Waiting(_, state.isOnline))
     rows.result()

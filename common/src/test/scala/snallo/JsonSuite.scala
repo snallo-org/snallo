@@ -50,3 +50,7 @@ class JsonSuite extends munit.FunSuite:
     val brackets = ToServer.Invite(LeafId("c1"), "\\\"" + "[{" * 1000)
     assertEquals(Json.decode[ToServer](Json.encode(brackets)), Some(brackets))
     assertEquals(Json.decode[ToServer]("""{"version":1,"x":[[{"a":[1]}]],"type":"Hello"}"""), Some(ToServer.Hello(1)))
+
+  test("savedHistory: a snall that was written before snalls could be edited is read and written as before"):
+    val line = """{"nr":1,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"x","content":{"type":"Plain","text":"hi"}}}"""
+    assertEquals(Json.decode[Entry](line).map(Json.encode(_)), Some(line))

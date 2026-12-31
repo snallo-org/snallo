@@ -30,7 +30,7 @@ class StateStore(store: EventStore):
     for
       entries <- store.readAll[Entry](leafLog(id))
       _       <- Either.cond(isInOrder(entries), (), s"The entries of ${leafLog(id)} are not numbered 1, 2, 3 and so on.")
-    yield EventLog(entries)
+    yield EventLog.fromFile(entries)
 
   private def isInOrder(entries: Vector[Entry]): Boolean =
     entries.zipWithIndex.forall((entry, i) => entry.nr == EntryNr(i + 1))

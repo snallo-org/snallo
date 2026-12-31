@@ -88,7 +88,7 @@ case class ClientState(
 
   def bookmark(leaf: LeafId): EntryNr = bookmarks.getOrElse(leaf, EntryNr(0))
 
-  def nbrOfUnread(leaf: LeafId): Long = history(leaf).lastNr.fold(0L)(last => (last.value - bookmark(leaf).value).max(0))
+  def nbrOfUnread(leaf: LeafId): Long = history(leaf).nbrAfter(bookmark(leaf))
 
   def nbrOfUnread: Long = leaves.map(l => nbrOfUnread(l.id)).sum
 

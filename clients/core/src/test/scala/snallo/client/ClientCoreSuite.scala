@@ -256,6 +256,29 @@ class ClientCoreSuite extends munit.FunSuite:
     f.hear(ToClient.MarkedRead(family.id, EntryNr(1))) // a late answer
     assertEquals(f.state.nbrOfUnread, 0L)
 
+  test("editSnall, deleteSnall: a change is shown in the snall itself, and is not something new to read"):
+    val f = online()
+    f.hear(ToClient.Entries(family.id, Seq(entry(1), entry(2)), EntryNr(2)))
+    f.receive(Input.Seen(family.id, EntryNr(1)))
+    def contents = f.state.history(family.id).entries.map(_.event).collect { case s: Event.Snalled => s.content }
+    f.hear(ToClient.Entries(family.id, Seq(Entry(EntryNr(3), Event.Edited(bo.id, Millis(3), EntryNr(1), Content.Plain("ho")))), EntryNr(3)))
+    assertEquals(contents, Vector(Content.Plain("ho"), Content.Plain("hi")))
+    assertEquals(f.state.nbrOfUnread, 1L)
+    f.hear(ToClient.Entries(family.id, Seq(Entry(EntryNr(4), Event.Deleted(bo.id, Millis(4), EntryNr(1)))), EntryNr(4)))
+    assertEquals(contents, Vector(Content.Deleted(Millis(4)), Content.Plain("hi")))
+    assertEquals(f.state.nbrOfUnread, 1L)
+    f.receive(Input.Seen(family.id, EntryNr(2)))
+    assertEquals(f.state.nbrOfUnread, 0L)
+
+  test("editSnall, deleteSnall: only with a connection, and never with an empty text"):
+    val f = online()
+    val nr = EntryNr(1)
+    assertEquals(f.sent(f.receive(Input.Edit(family.id, nr, "ho"))), Vector(ToServer.EditSnall(family.id, nr, Content.Plain("ho"))))
+    assertEquals(f.sent(f.receive(Input.Delete(family.id, nr))), Vector(ToServer.DeleteSnall(family.id, nr)))
+    assertEquals(f.receive(Input.Edit(family.id, nr, " ")), Vector.empty)
+    f.receive(Input.Closed)
+    for input <- Seq(Input.Edit(family.id, nr, "ho"), Input.Delete(family.id, nr)) do assertEquals(f.sent(f.receive(input)), Vector.empty)
+
   test("unreadElsewhere: what was seen without a connection is told when it is back"):
     val f = online()
     f.hear(ToClient.Entries(family.id, Seq(entry(1), entry(2)), EntryNr(2)))
@@ -588,6 +611,7 @@ class ClientCoreSuite extends munit.FunSuite:
       val clients = Vector.fill(nbrOfClients)(Fixture())
       val snallians = Vector.tabulate(nbrOfClients)(i => Snallian(SnallianId(s"m$i"), UserId(s"user$i"), s"Snallian $i"))
       var log = EventLog()
+      var nbrOfChanges = 0
       // Messages on their way in each direction. Losing a connection empties both.
       val toServer = Array.fill(nbrOfClients)(Vector.empty[ToServer])
       val toClient = Array.fill(nbrOfClients)(Vector.empty[ToClient])
@@ -608,6 +632,11 @@ class ClientCoreSuite extends munit.FunSuite:
         toServer(i) = toServer(i).tail
         def answer(m: ToClient) = toClient(i) :+= m
         def read(found: Vector[Entry]) = answer(ToClient.Entries(family.id, found, log.lastNr))
+        def change(event: Event) =
+          val (longer, entry) = log.add(event)
+          log = longer
+          nbrOfChanges += 1
+          for j <- 0 until nbrOfClients if isSignedIn(j) do toClient(j) :+= ToClient.Entries(family.id, Seq(entry), log.lastNr)
         message match
           case _: ToServer.Hello  => answer(ToClient.Welcome(1, challenge, canMail = true))
           case _: ToServer.SignIn =>
@@ -620,6 +649,8 @@ class ClientCoreSuite extends munit.FunSuite:
               log = longer
               for j <- 0 until nbrOfClients if isSignedIn(j) do
                 toClient(j) :+= ToClient.Entries(family.id, Seq(entry), log.lastNr)
+          case ToServer.EditSnall(_, nr, content) => change(Event.Edited(snallians(i).id, Millis(log.lastNr.value), nr, content))
+          case ToServer.DeleteSnall(_, nr)        => change(Event.Deleted(snallians(i).id, Millis(log.lastNr.value), nr))
           case ToServer.ReadLatest(_, n)     => read(log.latest(n))
           case ToServer.ReadAfter(_, nr, n)  => read(log.after(nr, n.min(3))) // small pages, to get many of them
           case ToServer.ReadBefore(_, nr, n) => read(log.before(nr, n))
@@ -637,7 +668,7 @@ class ClientCoreSuite extends munit.FunSuite:
       var nbrOfWritten = 0
       for _ <- 1 to 400 do
         val i = random.nextInt(nbrOfClients)
-        random.nextInt(20) match
+        random.nextInt(21) match
           case 0         => cut(i); give(i, Input.Closed)
           case 1         => cut(i) // without telling the client
           case 2         => give(i, Input.WokeUp)
@@ -645,13 +676,18 @@ class ClientCoreSuite extends munit.FunSuite:
           case 5 | 6 | 7 =>
             nbrOfWritten += 1
             give(i, Input.Write(family.id, SendId(s"$nbrOfWritten"), s"text $nbrOfWritten"))
+          case 20 =>
+            val snalls = clients(i).state.history(family.id).entries.filter(!_.event.isChange).map(_.nr)
+            if snalls.nonEmpty then
+              val nr = snalls(random.nextInt(snalls.size))
+              give(i, if random.nextInt(4) == 0 then Input.Delete(family.id, nr) else Input.Edit(family.id, nr, s"changed ${random.nextInt(1000)}"))
           case n if n < 14 => serve(i)
           case _           => deliver(i)
       // The network works again. Long enough for the longest wait between two attempts.
       for _ <- 1 to 200 do
         tick(1000)
         for _ <- 1 to 30; i <- 0 until nbrOfClients do { serve(i); deliver(i) }
-      assertEquals(log.entries.size, nbrOfWritten, s"seed $seed")
+      assertEquals(log.entries.size, nbrOfWritten + nbrOfChanges, s"seed $seed")
       for f <- clients do
         assertEquals(f.state.outbox, Vector.empty, s"seed $seed")
         val got = f.state.history(family.id).entries

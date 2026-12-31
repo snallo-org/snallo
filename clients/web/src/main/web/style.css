@@ -145,6 +145,9 @@ input, textarea, select {
 .snall .by { font-weight: 600; font-size: .85rem; color: var(--accent); overflow-wrap: anywhere; }
 .snall .text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .snall .time { color: var(--muted); font-size: .75rem; text-align: end; }
+.snall.deleted .text { color: var(--muted); font-style: italic; }
+.snall:has(.more) { position: relative; padding-right: 2.5rem; }
+.snall .more { position: absolute; top: 0; right: 0; width: 2.5rem; min-height: 0; height: 2.75rem; padding: 0; border: none; background: none; color: var(--muted); font-size: 1.25rem; }
 .snall.waiting { opacity: .7; }
 .snall.refused { opacity: 1; border: 1px solid var(--problem); }
 .snall.refused .time { color: var(--problem); }
@@ -165,7 +168,8 @@ input, textarea, select {
 .notice {
   position: fixed;
   z-index: 2;
-  inset: 0;
+  inset: 0 0 auto;
+  height: 100vh; height: var(--visible-height, 100dvh); /* above the keyboard of a phone */
   display: grid;
   place-items: center;
   padding: 1rem;
@@ -181,6 +185,8 @@ input, textarea, select {
   background: var(--surface);
   border-radius: 1rem;
 }
+.choices, .edit-snall { display: grid; gap: .5rem; }
+.quote { max-height: 30dvh; overflow-y: auto; padding: .45rem .75rem; border-radius: .9rem; background: var(--own); white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .places { display: grid; gap: 1rem; }
 .places section, .create { display: grid; gap: .4rem; }
 .places h3, .create h3 { color: var(--muted); font-size: .9rem; }
