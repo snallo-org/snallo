@@ -1,6 +1,6 @@
 # EMBER: cold start for snallo
 
-Written 2026-12-30. State and pointers; the facts are in the files pointed to.
+Written 2026-12-31. State and pointers; the facts are in the files pointed to.
 
 **Freshness check:** the subject of the HEAD commit should start with `ember:` (`git log -1 --format=%s`). If not,
 someone has committed since; read `git log` too.
@@ -45,12 +45,17 @@ someone has committed since; read `git log` too.
   with version 2 is told to load the page again. Deployed 2026-12-30.
 - Channels and top branches can have `-` in their names since 2026-12-30, but a userid cannot. A client that was opened before
   that version does not understand such a path, and has to be reloaded.
-- **Version 2c14a2a runs at `app.snallo.org` since 2026-12-30**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
+- Snallians can edit, delete and copy their own snalls, from a menu in the snall (`SnallMenu.scala`, `EditSnall`, `DeleteSnall`). See "Editing and
+  deleting" in PROTOCOL.md. This is protocol version 4. Built 2026-12-31, **not deployed yet**. When someone has edited or deleted a snall, 2c14a2a cannot read
+  the file of that leaf, so there is no way back to it after that.
+- **Before 30 days have passed since the first snall was deleted, `purgeDeleted` has to be built and deployed.** The client says that the text is
+  removed after 30 days, and from the backups within 90 days. Nothing removes it yet.
+- **Version 2c14a2a runs at `app.snallo.org` since 2026-12-30**, with all of the above except the menu. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
 ## Next
 
-1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. Everything built is deployed. Help them first
+1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. The first of them has joined. Deploy the menu for one's own snalls when the founder says so. Help them first
    if something does not work. The founder has tried direct messages in the deployed version, and they work. Not yet tried there: changing the
    name of a channel, and closing a direct channel.
    Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
@@ -78,7 +83,8 @@ someone has committed since; read `git log` too.
 
 - Notifications when snallo is not open, and marking a snall as unread.
 - The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
-- A channel cannot be moved to another branch or deleted, and a member cannot leave or be removed. A snall cannot be deleted.
+- A channel cannot be moved to another branch or deleted, and a member cannot leave or be removed.
+- Undoing a deletion, seeing earlier versions of a snall, and purging them, see `undoDelete`, `earlierVersions` and `purgeDeleted` in snallo-reqt.
 - Help under the gear for putting snallo on the home screen, with advice for the web browser that is used. An iPhone never lets a page ask.
 - A visual language, and a better logo and icon.
 - Dialogs in the web client do not keep the keyboard focus inside.
