@@ -81,7 +81,7 @@ This is how a snallo client talks to the server. The requirements are in
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `Welcome` | `version`, `challenge`, `canMail` | Answer to `Hello`. The challenge is random and new for each connection. `canMail` is false if the server has no mail server. |
+| `Welcome` | `version`, `challenge`, `canMail`, `build` | Answer to `Hello`. The challenge is random and new for each connection. `canMail` is false if the server has no mail server. `build` is which build of snallo the server has, see below. |
 | `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name of the inviter and the path of the leaf, which both can be null. It is the same for a group. `ForClient` has the name of the Snallian. |
 | `UserIdChecked` | `userId`, `suggestion` | Answer to `CheckUserId`. The suggestion is the same userid if it is free, and otherwise one that is. |
 | `SignedIn` | `snallian`, `client`, `snallians`, `branches`, `leaves`, `bookmarks` | The client is accepted. Who you are, the Snallians you meet somewhere, the branches where you can create leaves, the leaves you can see, and how far you have read in each. |
@@ -99,7 +99,7 @@ This is how a snallo client talks to the server. The requirements are in
 | `Failed` | `reason`, `sendId` | A message was not accepted. `sendId` says which one if it was a `Snall`, and is otherwise null. |
 
 ```json
-{"type":"Welcome","version":4,"challenge":"9fQz","canMail":true}
+{"type":"Welcome","version":4,"challenge":"9fQz","canMail":true,"build":"v0.2.0-a3bc3ba"}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
@@ -290,6 +290,10 @@ same Snallian with `MarkedRead`. Others are never told how far someone has read.
 - The tests read the JSON examples in this file. Each message type must have an example, and it must be written
   exactly as the code writes it.
 - `version` is increased when a change would stop older clients or servers from working.
+- A field that a client or server does not know is ignored, so a field with a default value can be added without that.
+
+`build` in `Welcome` is the version of snallo and the commit it was built from. The web client comes from the same server, so if it is another build
+than that, it loads itself again. It also does so after `Failed` with `WrongVersion`. Other clients can ignore it.
 
 ## Open questions
 

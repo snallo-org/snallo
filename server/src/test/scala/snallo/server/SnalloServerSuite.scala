@@ -60,7 +60,7 @@ class SnalloServerSuite extends munit.FunSuite:
     def isSilent: Boolean = received.poll(300, TimeUnit.MILLISECONDS) == null
 
     def challenge(): Challenge = ask(ToServer.Hello(Protocol.Version)) match
-      case ToClient.Welcome(_, challenge, _) => challenge
+      case ToClient.Welcome(_, challenge, _, _) => challenge
       case other => fail(s"unexpected: $other")
     def accept(code: InviteCode, client: TestClient, name: String = "Alma"): ToClient.SignedIn =
       ask(ToServer.AcceptInvite(code, client.key, client.sign(challenge()), Some(Profile(UserId.from(name).get, name)))) match

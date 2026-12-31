@@ -1,6 +1,6 @@
 package snallo.web
 
-import snallo.{InviteCode, Path}
+import snallo.{Build, InviteCode, Path}
 import snallo.client.{Access, ClientRunner, ClientState, Input}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
@@ -10,7 +10,7 @@ import scala.scalajs.js
 object Main:
   def main(args: Array[String]): Unit =
     val state = Var(ClientState())
-    val client = ClientRunner(webSocketAddress, BrowserStore, onChange = state.set(_), onForgetLink = forgetLink)
+    val client = ClientRunner(webSocketAddress, BrowserStore, onChange = state.set(_), onForgetLink = forgetLink, onNewBuild = loadAgain)
 
     val place = dom.document.getElementById("app")
     place.textContent = ""
@@ -62,6 +62,20 @@ object Main:
           style.setProperty("--visible-height", s"${visible.height}px")
           dom.window.scrollTo(0, 0)
       visible.addEventListener("resize", update)
+
+  private var isGoingToLoadAgain = false
+
+  /** Only once for each build, so that it does not go on for ever if the web browser still gets the old client. What the user is
+    * writing in a channel is saved all the time, but not what is written in a form or a dialog, so that has to be finished first.
+    */
+  private def loadAgain(build: Option[String]): Unit =
+    val change = s"${Build.Id} ${build.getOrElse("")}"
+    if !isGoingToLoadAgain && BrowserStore.isFirstTime(change) then
+      isGoingToLoadAgain = true
+      js.timers.setInterval(1000)(if !isFillingInForm then dom.window.location.reload())
+
+  private def isFillingInForm: Boolean =
+    dom.document.querySelector(".box, .join") != null || dom.document.activeElement.isInstanceOf[dom.HTMLInputElement]
 
   private def webSocketAddress: String =
     val location = dom.window.location

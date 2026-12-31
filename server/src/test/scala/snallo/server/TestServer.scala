@@ -17,12 +17,13 @@ class TestServer:
   @volatile var mails = Vector.empty[Mail]
   @volatile private var problem = Option.empty[Throwable]
 
-  def start(): Unit =
+  /** @param build another one than that of the web client is as if there was a new version of snallo */
+  def start(build: String = Build.Id): Unit =
     val eventStore = EventStore.open(dir).orFail
     val store = StateStore(eventStore)
     val state = Admin(store, RealEnv).loadWithHelp().orFail
     val server = SnalloServer(config, state, store, RealEnv, SnalloServer.Limits(),
-      onUnexpected = e => problem = Some(e), onFatal = e => problem = Some(e), sendMail = Some(mail => mails :+= mail))
+      onUnexpected = e => problem = Some(e), onFatal = e => problem = Some(e), sendMail = Some(mail => mails :+= mail), build = build)
     server.start()
     running = Some((server, eventStore))
 

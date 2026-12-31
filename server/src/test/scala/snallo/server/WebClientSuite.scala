@@ -168,6 +168,45 @@ class WebClientSuite extends BrowserSuite:
     bo.savePicture("snall-changed-wide")
     alma.savePicture("snall-changed-narrow")
 
+  browserTest("newVersion: the client loads itself again, once, and nothing that the user is writing is lost"): f =>
+    import f.*
+    val links = Seq("Alma", "Bo").map(server.adminLink)
+    server.start()
+    val alma = join(browser.newClient(390, 844, isPhone = true, languages = "sv-SE"), links(0), connected = s"Ansluten · v${snallo.Build.Version}")
+    val bo = join(browser.newClient(1280, 800), links(1), "Bo")
+    alma.click(".open-settings")
+    alma.waitForText(s"snallo ${snallo.Build.Id}")
+    fits(alma, "settings")
+    alma.savePicture("version-settings")
+    alma.press("Escape", 27)
+    for tab <- Seq(alma, bo) do goTo(tab, "/snallo/help")
+    alma.write("textarea", "halvfärdig")
+    say(bo, "helo")
+    waitForTexts(bo, "helo")
+    bo.click(".snall .more")
+    bo.click(".choices .edit")
+    bo.waitFor("!!document.querySelector('.edit-snall')")
+
+    for tab <- Seq(alma, bo) do tab.eval("window.isOldPage = true")
+    server.stop()
+    server.start(build = "v9.9.9-new") // the web client is still the same, as if the web browser had kept the old one
+    alma.waitFor("!window.isOldPage && document.readyState == 'complete'")
+    alma.waitForText("Ansluten")
+    waitForPlace(alma, "/snallo/help")
+    assertEquals(alma.eval("document.querySelector('textarea').value").str, "halvfärdig")
+    alma.savePicture("version-status")
+    alma.eval("window.isOldPage = true")
+    Thread.sleep(2500)
+    assert(alma.isTrue("window.isOldPage"), "it is loaded again and again")
+
+    assert(bo.isTrue("window.isOldPage && !!document.querySelector('.edit-snall')"), "it did not wait for the dialog")
+    bo.waitForText("Connected")
+    bo.eval("document.querySelector('.edit-snall textarea').select()")
+    bo.command("Input.insertText")("text" -> "hello")
+    bo.click(".edit-snall button.main")
+    bo.waitFor("!window.isOldPage && document.readyState == 'complete'")
+    waitForTexts(bo, "hello")
+
   browserTest("unreadElsewhere: a dot shows that there is something new in another channel, until it has been read on some client"): f =>
     import f.*
     val links = Seq("Alma", "Bo").map(server.adminLink)

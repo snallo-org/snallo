@@ -30,6 +30,7 @@ class SnalloServer(
   onUnexpected: Throwable => Unit,
   onFatal: Throwable => Unit,
   sendMail: Option[Mail => Unit] = None,
+  build: String = Build.Id,
 ):
   import SnalloServer.*
 
@@ -124,7 +125,7 @@ class SnalloServer(
 
   /** The only place where the state changes. */
   private def ownState(): Unit =
-    val core = Core(env, canMail = sendMail.isDefined)
+    val core = Core(env, canMail = sendMail.isDefined, build = build)
     val clients = mutable.Map.empty[ConnectionId, ConnectedClient]
     var state = initial
 

@@ -67,6 +67,7 @@ The table at [snallo.org](https://snallo.org/#words) is for users, and the code 
 - In a class with a parameter named `language`, `import language.x` does not compile: Scala takes it for a language import.
 - Chrome without a window has no pointing device, so `(pointer: fine)` is false there.
 - Snallians may have the client open while the server gets a new version, so an old client can meet a new server.
+  The web client then loads itself again, see `LoadAgain`. It waits while a `.box` or `.join` is shown: anything else where writing would be lost has to be added to `isFillingInForm`.
 
 - uPickle: use `ReadWriter.derived`. `macroRW` does not work for our enums.
 - uPickle reads a JSON `null` as a Scala `null` for any type. `Json.decode` refuses that, so always use it for data from

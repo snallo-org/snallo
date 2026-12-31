@@ -29,8 +29,9 @@ trait ClientStore:
   * @param address      of the WebSocket, for example wss://app.snallo.org/ws
   * @param onChange     called every time the state has changed
   * @param onForgetLink called when the link that was opened is not needed any more
+  * @param onNewBuild   called when the server has another build of snallo, which is told if it is known
   */
-class ClientRunner(address: String, store: ClientStore, onChange: ClientState => Unit, onForgetLink: () => Unit):
+class ClientRunner(address: String, store: ClientStore, onChange: ClientState => Unit, onForgetLink: () => Unit, onNewBuild: Option[String] => Unit):
   private var state = ClientState()
   private var socket = Option.empty[dom.WebSocket]
   private var saved = Option.empty[Saved]
@@ -108,6 +109,8 @@ class ClientRunner(address: String, store: ClientStore, onChange: ClientState =>
         store.save(next).failed.foreach(report("The client could not be saved", _))
 
     case Effect.ForgetLink => onForgetLink()
+
+    case Effect.LoadAgain(build) => onNewBuild(build)
 
   private def connect(): Unit =
     disconnect()

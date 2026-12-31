@@ -1,5 +1,5 @@
 ThisBuild / organization := "org.snallo"
-ThisBuild / version      := "0.1.0-SNAPSHOT"
+ThisBuild / version      := "0.2.0"
 ThisBuild / scalaVersion := "3.10.1"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all")
 
@@ -7,6 +7,26 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wu
   * The Containerfile has the same option.
   */
 val quietAboutUnsafe = "--sun-misc-unsafe-memory-access=allow"
+
+/** Which build this is, for the server and the clients: the version, and the commit it was built from. */
+lazy val writeBuild = Def.task {
+  val commit =
+    try scala.sys.process.Process(Seq("git", "log", "-1", "--format=%h"), (ThisBuild / baseDirectory).value).!!.trim
+    catch { case _: java.io.IOException | _: RuntimeException => "unknown" } // not in a clone
+  val file = (Compile / sourceManaged).value / "snallo" / "Build.scala"
+  IO.write(file, s"""package snallo
+                    |
+                    |import language.experimental.safe
+                    |
+                    |/** Written by build.sbt. */
+                    |object Build:
+                    |  val Version = "${version.value}"
+                    |  val Commit = "$commit"
+                    |  /** Different for each commit, also when the version is the same. */
+                    |  val Id = "v${version.value}-$commit"
+                    |""".stripMargin)
+  Seq(file)
+}
 
 lazy val stage = taskKey[File]("Gathers all that is needed to run the server in one directory")
 
@@ -21,6 +41,7 @@ lazy val common = crossProject(JVMPlatform, JSPlatform)
   .in(file("common"))
   .settings(
     name := "snallo-common",
+    Compile / sourceGenerators += writeBuild.taskValue,
     libraryDependencies += "com.lihaoyi"   %%% "upickle" % "4.4.3",
     libraryDependencies += "org.scalameta" %%% "munit"   % "1.3.7" % Test,
   )

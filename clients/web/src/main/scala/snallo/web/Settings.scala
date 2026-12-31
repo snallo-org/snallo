@@ -1,5 +1,6 @@
 package snallo.web
 
+import snallo.Build
 import snallo.client.{ClientState, Input}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
@@ -44,6 +45,7 @@ object Settings:
       ),
       child.maybe <-- state.map(s => s.me.isDefined && s.canMail).distinct.combineWith(language)
         .map((isPossible, l) => Option.when(isPossible)(MailForms(state, l, tell).ownAddress)),
+      p(cls := "muted build", s"snallo ${Build.Id}"),
       button(cls := "main", tpe := "button", child.text <-- texts.map(_.close), onClick --> (_ => close())),
     )
 

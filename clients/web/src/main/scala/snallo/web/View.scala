@@ -1,7 +1,7 @@
 package snallo.web
 
 import snallo.*
-import snallo.client.{Access, ClientState, Input, Invitation, Invitee, Notice, Offer}
+import snallo.client.{Access, ClientState, Input, Invitation, Invitee, Link, Notice, Offer}
 import com.raquo.laminar.api.L.{Input as _, *}
 import org.scalajs.dom
 import scala.scalajs.js
@@ -65,7 +65,10 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
   private def status = span(
     cls := "status",
     role := "status",
-    child.text <-- state.map(_.link).map(texts.status).distinct,
+    child.text <-- state.map(_.link).map:
+      case link @ Link.Online => s"${texts.status(link)} · v${Build.Version}"
+      case link               => texts.status(link)
+    .distinct,
   )
 
   private def insidePage: HtmlElement =

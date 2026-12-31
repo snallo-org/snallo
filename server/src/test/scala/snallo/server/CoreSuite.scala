@@ -54,7 +54,7 @@ class CoreSuite extends munit.FunSuite:
       send(from, message).collect { case Send(`from`, m) => m }
 
     def challenge(from: ConnectionId): Challenge = answers(from, ToServer.Hello(Protocol.Version)) match
-      case Vector(ToClient.Welcome(_, challenge, _)) => challenge
+      case Vector(ToClient.Welcome(_, challenge, _, _)) => challenge
       case other => fail(s"unexpected: $other")
 
     def accept(code: InviteCode, client: TestClient, name: String = "Alma"): (ConnectionId, ToClient.SignedIn) =

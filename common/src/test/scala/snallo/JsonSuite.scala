@@ -54,3 +54,8 @@ class JsonSuite extends munit.FunSuite:
   test("savedHistory: a snall that was written before snalls could be edited is read and written as before"):
     val line = """{"nr":1,"event":{"type":"Snalled","by":"m1","at":1798041600000,"sendId":"x","content":{"type":"Plain","text":"hi"}}}"""
     assertEquals(Json.decode[Entry](line).map(Json.encode(_)), Some(line))
+
+  test("newVersion: a client can meet a server that tells more or less than it knows"):
+    def welcome(more: String) = Json.decode[ToClient](s"""{"type":"Welcome","version":4,"challenge":"9fQz","canMail":true$more}""")
+    assertEquals(welcome(""), Some(ToClient.Welcome(4, Challenge("9fQz"), canMail = true)))
+    assertEquals(welcome(""","build":"v1.0.0-abc","somethingNew":[1]"""), Some(ToClient.Welcome(4, Challenge("9fQz"), canMail = true, "v1.0.0-abc")))

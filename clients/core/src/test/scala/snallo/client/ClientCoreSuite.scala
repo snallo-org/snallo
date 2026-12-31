@@ -596,11 +596,22 @@ class ClientCoreSuite extends munit.FunSuite:
     assertEquals(f.state.wayBack, Some(WayBack.Impossible))
     assertEquals(f.after(100_000), Vector.empty)
 
+  test("newVersion: the client goes on as usual, and is loaded again when the server has another build"):
+    def effects(build: String) =
+      val f = Fixture()
+      f.receive(Input.Started(Some(saved), None))
+      f.receive(Input.Opened)
+      f.hear(ToClient.Welcome(Protocol.Version, challenge, canMail = true, build))
+    val sign = Effect.Sign(challenge)
+    assertEquals(effects(Build.Id), Vector(sign))
+    assertEquals(effects(""), Vector(sign)) // an older server, that does not tell
+    assertEquals(effects("v9.9.9-new"), Vector(sign, Effect.LoadAgain(Some("v9.9.9-new"))))
+
   test("protocolVersion: a client that is too old does not go on trying"):
     val f = Fixture()
     f.receive(Input.Started(Some(saved), None))
     f.receive(Input.Opened)
-    assertEquals(f.hear(ToClient.Failed(Reason.WrongVersion, None)), Vector(Effect.Disconnect))
+    assertEquals(f.hear(ToClient.Failed(Reason.WrongVersion, None)), Vector(Effect.Disconnect, Effect.LoadAgain(None)))
     assertEquals(f.state.access, Access.Refused(Reason.WrongVersion))
     assertEquals(f.after(100_000), Vector.empty)
 

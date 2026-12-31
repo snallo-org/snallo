@@ -94,6 +94,17 @@ object BrowserStore extends ClientStore:
       try dom.window.localStorage.removeItem(LanguageKey)
       catch case _: js.JavaScriptException => ()
 
+  /** If this web browser goes to this build for the first time in this tab. Not if it cannot be remembered.
+    * @param change from which build, and to which
+    */
+  def isFirstTime(change: String): Boolean =
+    val key = "snallo.loadedAgain"
+    try
+      val isFirst = dom.window.sessionStorage.getItem(key) != change
+      dom.window.sessionStorage.setItem(key, change)
+      isFirst
+    catch case _: js.JavaScriptException => false
+
   /** If the storage is full, the text is only kept in memory, which is better than not being able to write. */
   private def store(key: String, text: String): Unit =
     try dom.window.localStorage.setItem(key, text)

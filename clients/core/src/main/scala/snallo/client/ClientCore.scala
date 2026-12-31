@@ -79,6 +79,10 @@ enum Effect:
   case SaveClient(client: ClientId)
   /** Remove the code of the invitation from the address bar. */
   case ForgetLink
+  /** The server has another build of snallo than this client, so load the client again when it does not disturb the user.
+    * @param build that of the server, if it is known
+    */
+  case LoadAgain(build: Option[String])
 
 /** The rules of a client, without network, clock and screen: a state and an input give a new state and some effects. */
 object ClientCore:
@@ -305,14 +309,18 @@ object ClientCore:
 
   private def snall(outgoing: Outgoing): ToServer = ToServer.Snall(outgoing.leaf, outgoing.sendId, outgoing.content)
 
+  private def welcomed(state: ClientState, challenge: Challenge, canMail: Boolean, now: Long): Result =
+    val next = state.copy(link = SigningIn(challenge), canMail = canMail)
+    if state.link != WaitingForWelcome then (state, Vector.empty)
+    else if state.isOutside then askForWayBack(next, now)
+    else state.access match
+      case Invited(code, _) => ask(next, now, ToServer.LookAtInvite(code))
+      case _                => (next.copy(waitingSince = Some(now)), Vector(Sign(challenge)))
+
   private def received(state: ClientState, message: ToClient, now: Long): Result = message match
-    case ToClient.Welcome(_, challenge, canMail) =>
-      val next = state.copy(link = SigningIn(challenge), canMail = canMail)
-      if state.link != WaitingForWelcome then (state, Vector.empty)
-      else if state.isOutside then askForWayBack(next, now)
-      else state.access match
-        case Invited(code, _) => ask(next, now, ToServer.LookAtInvite(code))
-        case _                => (next.copy(waitingSince = Some(now)), Vector(Sign(challenge)))
+    case ToClient.Welcome(_, challenge, canMail, build) =>
+      val (next, effects) = welcomed(state, challenge, canMail, now)
+      (next, effects ++ Option.when(build.nonEmpty && build != Build.Id)(LoadAgain(Some(build))))
 
     case ToClient.InviteFound(code, invite) => inviteFound(state, code, invite, now)
 
@@ -407,7 +415,8 @@ object ClientCore:
       case (Reason.UnknownClient | Reason.BadSignature, Joined(_, Some(code))) => Some(Invited(code))
       case (Reason.UnknownClient | Reason.BadSignature | Reason.BadInvite | Reason.WrongVersion, _) => Some(Refused(reason))
       case _ => None // try again
-    disconnect(state.copy(access = access.getOrElse(state.access)), now)
+    val (next, effects) = disconnect(state.copy(access = access.getOrElse(state.access)), now)
+    (next, effects ++ Option.when(reason == Reason.WrongVersion)(LoadAgain(None)))
 
   private def signedIn(state: ClientState, in: ToClient.SignedIn, now: Long): Result =
     val unusedCode = state.access match

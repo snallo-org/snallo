@@ -73,7 +73,8 @@ enum ToServer:
 
 /** From the server to a client. */
 enum ToClient:
-  case Welcome(version: Int, challenge: Challenge, canMail: Boolean)
+  /** @param build of the web client that the server hands out, see `Build`. Empty if the server does not tell. */
+  case Welcome(version: Int, challenge: Challenge, canMail: Boolean, build: String = "")
   case InviteFound(code: InviteCode, invite: InviteInfo)
   case UserIdChecked(userId: UserId, suggestion: UserId)
   case SignedIn(
