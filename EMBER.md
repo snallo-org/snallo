@@ -50,7 +50,10 @@ someone has committed since; read `git log` too.
   on a computer. There is no way back to 2c14a2a, which cannot read the file of a leaf where a snall has been edited or deleted.
 - **`purgeDeleted` has to be built and deployed by 2027-01-30**, 30 days after the first day when snalls could be deleted. The client says that the text is
   removed after 30 days, and from the backups within 90 days. Nothing removes it yet.
-- **Version 8069950 runs at `app.snallo.org` since 2026-12-31**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
+- The version of snallo is in `build.sbt`, and `Build.Id` is that and the commit, such as `v0.2.0-a3bc3ba`. The client shows it, and loads itself again when the
+  server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Built 2026-12-31, **not deployed yet**. Clients that are older than this have to be loaded again by hand
+  the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
+- **Version 8069950 runs at `app.snallo.org` since 2026-12-31**, with all of the above except that. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
 ## Next
