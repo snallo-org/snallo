@@ -46,16 +46,16 @@ someone has committed since; read `git log` too.
 - Channels and top branches can have `-` in their names since 2026-12-30, but a userid cannot. A client that was opened before
   that version does not understand such a path, and has to be reloaded.
 - Snallians can edit, delete and copy their own snalls, from a menu in the snall (`SnallMenu.scala`, `EditSnall`, `DeleteSnall`). See "Editing and
-  deleting" in PROTOCOL.md. This is protocol version 4. Built 2026-12-31, **not deployed yet**. When someone has edited or deleted a snall, 2c14a2a cannot read
-  the file of that leaf, so there is no way back to it after that.
-- **Before 30 days have passed since the first snall was deleted, `purgeDeleted` has to be built and deployed.** The client says that the text is
+  deleting" in PROTOCOL.md. This is protocol version 4. Deployed 2026-12-31, and tried by the founder
+  on a computer. There is no way back to 2c14a2a, which cannot read the file of a leaf where a snall has been edited or deleted.
+- **`purgeDeleted` has to be built and deployed by 2027-01-30**, 30 days after the first day when snalls could be deleted. The client says that the text is
   removed after 30 days, and from the backups within 90 days. Nothing removes it yet.
-- **Version 2c14a2a runs at `app.snallo.org` since 2026-12-30**, with all of the above except the menu. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
+- **Version 8069950 runs at `app.snallo.org` since 2026-12-31**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 
 ## Next
 
-1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. The first of them has joined. Deploy the menu for one's own snalls when the founder says so. Help them first
+1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. The first of them has joined. Help them first
    if something does not work. The founder has tried direct messages in the deployed version, and they work. Not yet tried there: changing the
    name of a channel, and closing a direct channel.
    Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
@@ -63,8 +63,8 @@ someone has committed since; read `git log` too.
    roles that an owner gives names to (`namedRoles`). After that: accounts for people without an invitation, confirmed with a code by mail and without passwords.
 2. The founder looks at the Swedish texts in `i18n.scala`.
 3. Collect what the first testers think, and decide with the founder what to change.
-4. On a real iPhone, which we cannot test here: does the text box stay above the keyboard (`followKeyboard` in `Main.scala` of
-   the web client), and is the key still there after some days?
+4. On a real iPhone, which we cannot test here: do the text box and the dialog for editing a snall stay above the keyboard (`followKeyboard` in
+   `Main.scala` of the web client), and is the key still there after some days?
 5. The founder goes through the draft of the requirements in snallo-reqt. After that: beta, see `ROADMAP.md`.
 
 ## Good to know for the client
