@@ -1,6 +1,6 @@
 # EMBER: cold start for snallo
 
-Written 2026-12-31. State and pointers; the facts are in the files pointed to.
+Written 2027-01-01. State and pointers; the facts are in the files pointed to.
 
 **Freshness check:** the subject of the HEAD commit should start with `ember:` (`git log -1 --format=%s`). If not,
 someone has committed since; read `git log` too.
@@ -11,7 +11,7 @@ someone has committed since; read `git log` too.
    mode are decisions by the founder.
 2. [PROTOCOL.md](PROTOCOL.md), then `Protocol.scala` and `model.scala` in `common/src/main/scala/snallo/`.
 3. In `server/src/main/scala/snallo/server/`: `Core.scala` (all rules), then `SnalloServer.scala` (network, threads, state).
-4. In [snallo-reqt](https://github.com/snallo-org/snallo-reqt), under `prd/`: `ROADMAP.md` for what alpha is, and
+4. In [snallo-reqt](https://github.com/snallo-org/snallo-reqt), under `prd/`: `ROADMAP.md` for what to build and in which order, and
    `DESIGN.md`. Fetch both repos first.
 
 ## State
@@ -59,17 +59,24 @@ someone has committed since; read `git log` too.
 
 ## Next
 
-1. Friends of the founder are invited from 2026-12-30, and try snallo together on 2026-12-31. The first of them has joined. Help them first
-   if something does not work. The founder has tried direct messages in the deployed version, and they work. Not yet tried there: changing the
-   name of a channel, and closing a direct channel.
-   Then the second part of the tree: `/open/userid/snalls`, which all Snallians can read
-   and only one writes in, with a mark at the text box, and a way to search. A private leaf must never be moved there. Third part:
-   roles that an owner gives names to (`namedRoles`). After that: accounts for people without an invitation, confirmed with a code by mail and without passwords.
-2. The founder looks at the Swedish texts in `i18n.scala`.
-3. Collect what the first testers think, and decide with the founder what to change.
-4. On a real iPhone, which we cannot test here: do the text box and the dialog for editing a snall stay above the keyboard (`followKeyboard` in
-   `Main.scala` of the web client), and is the key still there after some days?
-5. The founder goes through the draft of the requirements in snallo-reqt. After that: beta, see `ROADMAP.md`.
+The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
+order, see `ROADMAP.md` in snallo-reqt. Nothing of it is built yet. Deploy only after a yes from the founder.
+
+1. **v0.2.1**, small corrections:
+   - `bug/open/bug-20270101-1548-emptyUserid.md` in snallo-reqt: the field for the userid cannot be emptied when joining (`JoinForm.scala`). Found by
+     reading the code, so first write the test in a web browser that fails. "Use the suggestion" brings the suggestion back.
+   - A text at the top of `/snallian/userid/me` that says what it is for, see `meChannel`.
+   - A link to https://snallo.org/#gdpr from the page for joining, and to `#gdpr-sv` when the language is Swedish.
+   - `PROTOCOL.md` says that it may change without a new version number until alpha is released. Alpha is released, so remove that.
+   - At the deploy: see if the clients load themselves again, also on an iPhone. It is the first time it is seen in use.
+2. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
+   outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
+   can be changed later is only true together with `changeUserId`.
+3. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining.
+4. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: do the text box and the
+   dialog for editing a snall stay above the keyboard (`followKeyboard` in `Main.scala` of the web client), and is the key still there after some days?
+
+Later: `/open/userid/snalls` and other open channels wait until snalls can be flagged, and so do pictures. Decided by the founder on 2027-01-01.
 
 ## Good to know for the client
 
