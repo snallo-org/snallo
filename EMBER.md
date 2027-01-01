@@ -69,7 +69,7 @@ The requirements were checked against v0.2.0 on 2027-01-01, and what the first t
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
 0. Not explained, and seen once on an iPhone: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md` in snallo-reqt. Since v0.2.6 what is behind a box stays where it is
-   on an iPhone. That a high box, such as the list of places, can still be scrolled there is only tried in Chrome.
+   on an iPhone, and a high box, such as the list of places, can be scrolled there. Both are tried by the founder.
 1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored, so show the founder a proposal first.
    The shorter backups (`backupsExpire`) are made outside this repo.
