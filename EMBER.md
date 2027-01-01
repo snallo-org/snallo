@@ -56,7 +56,7 @@ someone has committed since; read `git log` too.
   server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Deployed 2026-12-31. The loading
   worked on the computer of the founder when v0.2.1 was deployed, and an iPhone showed v0.2.2 without anyone loading the page again. Clients that are older than this have to be loaded again by hand
   the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
-- **v0.2.5 (ccfe35e) runs at `app.snallo.org` since 2027-01-01**, with all of the above. New in v0.2.3: boxes follow `offsetTop` of `visualViewport`, so that editing a
+- **v0.2.6 (e286d4b) runs at `app.snallo.org` since 2027-01-01**, with all of the above. New in v0.2.3: boxes follow `offsetTop` of `visualViewport`, so that editing a
   snall is above the keyboard. Tried on an iPhone by the founder, also writing in a channel. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 - New in v0.2.1: the field for the userid can be emptied (`JoinForm.scala`), a text that is always at the top of one's own channel, and a link from the
@@ -68,11 +68,9 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. **Deploy v0.2.6** when the founder says yes. It only has a correction for `bug/open/bug-20270101-2125-scrollBehindBox.md` in snallo-reqt: what is behind a box
-   could be scrolled on an iPhone (`Dialog.scala`). Only tried in Chrome. On an iPhone: drag in the settings, and scroll in a high box, such as the list of places.
-   Also ask if writing works as before with the keyboard: edit a snall, write in a channel and write a mail address. That changed in v0.2.5 (`isWriting` in `Main.scala`).
-   Is the page loaded only once at the deploy? See `bug/open/bug-20270101-1900-loadsManyTimes.md`. Not seen for certain at the deploy of v0.2.5, since the client did not
-   react for a while then. That is not explained: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md`.
+0. Ask the founder if what is behind a box stays where it is on an iPhone, and if a high box, such as the list of places, can still be scrolled. If so, move
+   `bug/open/bug-20270101-2125-scrollBehindBox.md` in snallo-reqt to `bug/closed`. It was corrected in v0.2.6 (`Dialog.scala`), and only tried in Chrome.
+   Not explained, and seen once: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md`.
 1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored, so show the founder a proposal first.
    The shorter backups (`backupsExpire`) are made outside this repo.
