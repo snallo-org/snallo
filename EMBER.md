@@ -48,8 +48,10 @@ someone has committed since; read `git log` too.
 - Snallians can edit, delete and copy their own snalls, from a menu in the snall (`SnallMenu.scala`, `EditSnall`, `DeleteSnall`). See "Editing and
   deleting" in PROTOCOL.md. This is protocol version 4. Deployed 2026-12-31, and tried by the founder
   on a computer. There is no way back to 2c14a2a, which cannot read the file of a leaf where a snall has been edited or deleted.
-- **`purgeDeleted` has to be built and deployed by 2027-01-30**, 30 days after the first day when snalls could be deleted. The client says that the text is
-  removed after 30 days, and from the backups within 90 days. Nothing removes it yet.
+- **`purgeDeleted` is built (v0.2.5, ccfe35e) but not deployed. It has to be in use by 2027-01-30**, 30 days after the first day when snalls could be
+  deleted, since the client says that the text is removed after 30 days. See `EventLog.purged`, `StateStore.purge`, the setting `purge.afterDays`, and "Editing and
+  deleting" in PROTOCOL.md. The format of the files is the same, so it should be possible to go back to v0.2.4, but that is not tried.
+  The client also says that it is gone from the backups within 90 days, and that depends on `backupsExpire`, which is not done.
 - The version of snallo is in `build.sbt`, and `Build.Id` is that and the commit, such as `v0.2.0-a3bc3ba`. The client shows it, and loads itself again when the
   server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Deployed 2026-12-31. The loading
   worked on the computer of the founder when v0.2.1 was deployed, and an iPhone showed v0.2.2 without anyone loading the page again. Clients that are older than this have to be loaded again by hand
@@ -66,12 +68,15 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. At the next deploy, see if an iPhone loads the page only once. v0.2.4 corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
+0. **Deploy v0.2.5** when the founder says yes, before the rest of v0.3. It also has a correction for `bug/open/bug-20270101-2020-settingsShake.md` in snallo-reqt:
+   a box only follows `visualViewport` when the user is writing (`isWriting` in `Main.scala` of the web client). Only tried in Chrome. On an iPhone: drag in the
+   settings, and also edit a snall, write in a channel and write a mail address, which should work as before.
+   At that deploy, see if an iPhone loads the page only once. v0.2.4 corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
    of the web client), and shows the field where the user writes when a box is higher than what is visible above the keyboard (`showField`).
    It is the old client that loads the page, so the correction is not tried yet. When v0.2.4 was deployed it was loaded once, by v0.2.3. Move the bug to `bug/closed` if it works.
-1. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
-   outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
-   can be changed later is only true together with `changeUserId`.
+1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
+   can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored, so show the founder a proposal first.
+   The shorter backups (`backupsExpire`) are made outside this repo.
 2. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining. New in v0.2.1:
    `useSuggestion`, `personalData` and the first one in `noSnalls`.
 3. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: is the key still
@@ -97,7 +102,7 @@ Later: `/open/userid/snalls` and other open channels wait until snalls can be fl
 - Notifications when snallo is not open, and marking a snall as unread.
 - The file `bookmarks.jsonl` keeps every move of a bookmark, although only the last one for each leaf is needed.
 - A channel cannot be moved to another branch or deleted, and a member cannot leave or be removed.
-- Undoing a deletion, seeing earlier versions of a snall, and purging them, see `undoDelete`, `earlierVersions` and `purgeDeleted` in snallo-reqt.
+- Undoing a deletion, and seeing earlier versions of a snall, see `undoDelete` and `earlierVersions` in snallo-reqt.
 - Help under the gear for putting snallo on the home screen, with advice for the web browser that is used. An iPhone never lets a page ask.
 - A visual language, and a better logo and icon.
 - Dialogs in the web client do not keep the keyboard focus inside.
