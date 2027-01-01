@@ -67,10 +67,22 @@ object Main:
           style.setProperty("--visible-top", s"${visible.offsetTop}px")
           // The channels fit in what is visible, but other pages can be long, and then it is the user who scrolls.
           if isResized || dom.document.querySelector(".app") != null then dom.window.scrollTo(0, 0)
+          if isResized then showField()
       val onResize: js.Function1[js.Any, Unit] = _ => update(isResized = true)
       val onScroll: js.Function1[js.Any, Unit] = _ => update(isResized = false)
       visible.addEventListener("resize", onResize)
       visible.addEventListener("scroll", onScroll)
+
+  /** Above the keyboard a box can be lower than what is in it. Then the field where the user writes is moved to the middle of the box.
+    * Only the box is scrolled, and not the page, as `scrollIntoView` may do.
+    */
+  private def showField(): Unit =
+    for
+      field <- Option(dom.document.activeElement)
+      box <- Option(field.closest(".box"))
+    do
+      val (inside, around) = (field.getBoundingClientRect(), box.getBoundingClientRect())
+      box.scrollTop += (inside.top + inside.bottom) / 2 - (around.top + around.bottom) / 2
 
   private var isGoingToLoadAgain = false
 
@@ -81,7 +93,11 @@ object Main:
     val change = s"${Build.Id} ${build.getOrElse("")}"
     if !isGoingToLoadAgain && BrowserStore.isFirstTime(change) then
       isGoingToLoadAgain = true
-      js.timers.setInterval(1000)(if !isFillingInForm then dom.window.location.reload())
+      loadWhenReady()
+
+  /** Asks for the page only once: to ask again before it has come makes the web browser start from the beginning, for ever if the network is slow. */
+  private def loadWhenReady(): Unit =
+    js.timers.setTimeout(1000)(if isFillingInForm then loadWhenReady() else dom.window.location.reload())
 
   private def isFillingInForm: Boolean =
     dom.document.querySelector(".box, .join") != null || dom.document.activeElement.isInstanceOf[dom.HTMLInputElement]

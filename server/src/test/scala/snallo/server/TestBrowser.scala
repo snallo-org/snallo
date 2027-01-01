@@ -90,6 +90,16 @@ class TestBrowser(chrome: Path) extends WebSocket.Listener:
         "width" -> width, "height" -> height, "deviceScaleFactor" -> 1, "mobile" -> isPhone)
       command("Emulation.setTouchEmulationEnabled")("enabled" -> isPhone)
 
+    /** As when the keyboard of an iPhone opens: it changes what is visible of the page (`visualViewport`), and not the size of the page. */
+    def imitateVisible(property: String, value: Int, event: String): Unit =
+      eval(s"Object.defineProperty(visualViewport, '$property', { value: $value, configurable: true }); visualViewport.dispatchEvent(new Event('$event'))")
+    def stopImitatingVisible(): Unit =
+      eval("delete visualViewport.height; delete visualViewport.offsetTop; visualViewport.dispatchEvent(new Event('resize'))")
+
+    /** How long it takes at least to get an answer over the network. */
+    def setLatency(millis: Int): Unit = command("Network.emulateNetworkConditions")(
+      "offline" -> false, "latency" -> millis, "downloadThroughput" -> -1, "uploadThroughput" -> -1)
+
     def setDark(isDark: Boolean): Unit = command("Emulation.setEmulatedMedia")(
       "features" -> ujson.Arr(ujson.Obj("name" -> "prefers-color-scheme", "value" -> (if isDark then "dark" else "light"))))
 

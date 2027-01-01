@@ -183,18 +183,16 @@ class WebClientSuite extends BrowserSuite:
     fits(alma, "edit")
     alma.savePicture("snall-edit")
     // As with the keyboard of an iPhone, where the web browser also moves what is visible, before or after the keyboard has opened.
-    def imitate(property: String, value: Int, event: String) =
-      alma.eval(s"Object.defineProperty(visualViewport, '$property', { value: $value, configurable: true }); visualViewport.dispatchEvent(new Event('$event'))")
     def isBoxWithin(top: Int, bottom: Int) =
       alma.waitFor(s"(r => r.top >= $top && r.bottom <= $bottom)(document.querySelector('.box').getBoundingClientRect())")
-    imitate("height", 420, "resize")
+    alma.imitateVisible("height", 420, "resize")
     isBoxWithin(0, 420)
-    imitate("offsetTop", 200, "scroll")
+    alma.imitateVisible("offsetTop", 200, "scroll")
     isBoxWithin(200, 620)
     alma.savePicture("snall-edit-keyboard")
-    imitate("offsetTop", 0, "scroll")
+    alma.imitateVisible("offsetTop", 0, "scroll")
     isBoxWithin(0, 420)
-    alma.eval("delete visualViewport.height; delete visualViewport.offsetTop; visualViewport.dispatchEvent(new Event('resize'))")
+    alma.stopImitatingVisible()
     alma.eval("document.querySelector('.edit-snall textarea').select()")
     alma.command("Input.insertText")("text" -> "Hur byter man språk?")
     alma.click(".edit-snall button.main")
@@ -244,9 +242,13 @@ class WebClientSuite extends BrowserSuite:
     bo.waitFor("!!document.querySelector('.edit-snall')")
 
     for tab <- Seq(alma, bo) do tab.eval("window.isOldPage = true")
+    alma.eval("window.addEventListener('beforeunload', () => sessionStorage.setItem('asked', Number(sessionStorage.getItem('asked')) + 1))")
+    alma.setLatency(3000) // a slow network: if the client asks again before the page has come, some web browsers start from the beginning
     server.stop()
     server.start(build = "v9.9.9-new") // the web client is still the same, as if the web browser had kept the old one
     alma.waitFor("!window.isOldPage && document.readyState == 'complete'")
+    alma.setLatency(0)
+    assertEquals(alma.eval("sessionStorage.getItem('asked')").str, "1", "it asked for the page again while it was waiting for it")
     alma.waitForText("Ansluten")
     waitForPlace(alma, "/snallo/help")
     assertEquals(alma.eval("document.querySelector('textarea').value").str, "halvfärdig")
@@ -451,6 +453,13 @@ class WebClientSuite extends BrowserSuite:
     old.click(".open-settings")
     old.write(".mail input", "alma@example.org")
     old.savePicture("mail-address")
+    // With the keyboard of a phone the settings are higher than what is visible, and then the field has to be shown. See editAboveKeyboard.
+    old.eval("document.querySelector('.box').scrollTop = 0")
+    old.imitateVisible("height", 420, "resize")
+    for part <- Seq("input", "button[type=submit]") do
+      old.waitFor(s"(r => r.top >= 16 && r.bottom <= 404)(document.querySelector('.mail $part').getBoundingClientRect())")
+    old.savePicture("mail-address-keyboard")
+    old.stopImitatingVisible()
     old.click(".mail button[type=submit]")
     old.waitForText("We have sent a code to alma@example.org")
     val code = server.mails.collectFirst { case Mail.Code("alma@example.org", _, _, code) => code }.get
