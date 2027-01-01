@@ -81,6 +81,27 @@ class WebClientLayoutSuite extends BrowserSuite:
     alma.stopImitatingVisible()
     assertEquals(top, before)
 
+  browserTest("scrollBehindBox: what is behind a box stays where it is when the user drags the box, but a high box can be scrolled"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newClient(390, 844, isPhone = true), link)
+    /** If the web browser may scroll when a finger moves. Chrome never scrolls what is behind, as Safari does, so the event is looked at instead. */
+    def canDrag(selector: String, nbrOfFingers: Int = 1): Boolean = alma.isTrue(s"""(() => {
+      const target = document.querySelector('$selector')
+      const touches = Array.from({ length: $nbrOfFingers }, (_, i) => new Touch({ identifier: i, target, clientX: 100, clientY: 100 + i }))
+      return target.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches }))
+    })()""")
+    assert(canDrag("#app"))
+    alma.click(".open-settings")
+    alma.waitFor("!!document.querySelector('.box')")
+    for selector <- Seq(".notice", ".box", ".box label") do assert(!canDrag(selector), selector)
+    assert(canDrag(".box", nbrOfFingers = 2), "zooming")
+    alma.resize(390, 300, isPhone = true)
+    alma.waitFor("(b => b.scrollHeight > b.clientHeight)(document.querySelector('.box'))")
+    for selector <- Seq(".box", ".box label") do assert(canDrag(selector), s"$selector in a high box")
+    assert(!canDrag(".notice"), "outside a high box")
+
   browserTest("narrowAndWide: everything fits without scrolling sideways, on small and large screens"): f =>
     import f.*
     val link = server.adminLink("Alma")

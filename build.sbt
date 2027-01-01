@@ -1,5 +1,5 @@
 ThisBuild / organization := "org.snallo"
-ThisBuild / version      := "0.2.5"
+ThisBuild / version      := "0.2.6"
 ThisBuild / scalaVersion := "3.10.1"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked", "-Wunused:all")
 
