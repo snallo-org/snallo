@@ -52,20 +52,19 @@ someone has committed since; read `git log` too.
   removed after 30 days, and from the backups within 90 days. Nothing removes it yet.
 - The version of snallo is in `build.sbt`, and `Build.Id` is that and the commit, such as `v0.2.0-a3bc3ba`. The client shows it, and loads itself again when the
   server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Deployed 2026-12-31. The loading
-  has only been tried in Chrome, and is first seen in use at the next deploy. Clients that are older than this have to be loaded again by hand
+  has only been tried in Chrome, and could be seen in use for the first time when v0.2.1 was deployed. Clients that are older than this have to be loaded again by hand
   the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
-- **v0.2.0 (a6f3518) runs at `app.snallo.org` since 2026-12-31**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
+- **v0.2.1 (d2792da) runs at `app.snallo.org` since 2027-01-01**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
-- **v0.2.1 is built and tested, but not deployed** (2027-01-01): the field for the userid can be emptied (`JoinForm.scala`), a text that is always at the
-  top of one's own channel, and a link from the page for joining to what snallo does with personal data. The protocol and what is stored are the same as in v0.2.0.
+- New in v0.2.1: the field for the userid can be emptied (`JoinForm.scala`), a text that is always at the top of one's own channel, and a link from the
+  page for joining to what snallo does with personal data. The protocol and what is stored are the same as in v0.2.0.
 
 ## Next
 
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-1. **Deploy v0.2.1**, and tag it. See if the clients load themselves again, also on an iPhone. It is the first time it is seen in use. Then move the
-   release from `ROADMAP.md` to `DONE.md` in snallo-reqt.
+1. Ask the founder if the clients loaded themselves again when v0.2.1 was deployed, also on an iPhone. It was the first deploy where they could.
 2. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
    outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`.
