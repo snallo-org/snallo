@@ -70,9 +70,9 @@ order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder
 
 0. Not explained, and seen once on an iPhone: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md` in snallo-reqt. Since v0.2.6 what is behind a box stays where it is
    on an iPhone, and a high box, such as the list of places, can be scrolled there. Both are tried by the founder.
-1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
-   can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored.
-   There is a proposal with five questions for the founder in `req/open/req-20270101-2137-changeUserId.md` in snallo-reqt. Build it when they are answered.
+1. **The rest of v0.3. Begin with `changeUserId`**, `configureUserIdChange` and `changeName`. How they are built is decided: read
+   `req/closed/req-20270101-2137-changeUserId.md` in snallo-reqt. It changes both the protocol (version 5) and what is stored. Not decided: if there has to be some time
+   between two changes of the name. Deploy it by itself, and then build the page for joining: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts` and `warnInsideApp`.
    The shorter backups (`backupsExpire`) are made outside this repo.
 2. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining. New in v0.2.1:
    `useSuggestion`, `personalData` and the first one in `noSnalls`.
