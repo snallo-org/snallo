@@ -65,6 +65,8 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
+0. **v0.2.3**: correct `bug/open/bug-20270101-1937-editAboveKeyboard.md` in snallo-reqt (`followKeyboard` in `Main.scala` of the web client). On an iPhone
+   the box for editing a snall is partly outside the screen the first time. It has to be tried on an iPhone, so deploy when the founder has one at hand.
 1. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
    outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`.
@@ -72,8 +74,6 @@ order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder
    `useSuggestion`, `personalData` and the first one in `noSnalls`.
 3. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: does the text box
    stay above the keyboard, and is the key still there after some days?
-4. Correct `bug/open/bug-20270101-1937-editAboveKeyboard.md` in snallo-reqt: on an iPhone the box for editing a snall is partly outside the screen
-   (`followKeyboard` in `Main.scala` of the web client). It has to be tried on an iPhone, so do it together with a deploy.
 
 Later: `/open/userid/snalls` and other open channels wait until snalls can be flagged, and so do pictures. Decided by the founder on 2027-01-01.
 
