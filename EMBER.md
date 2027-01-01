@@ -60,7 +60,8 @@ Wait until snalls can be flagged (`flagSnall`), decided by the founder: open cha
   of its own, from Add client.
 - Scrolling by touch, and the keyboard, work in a special way on an iPhone, and the tests in Chrome can only imitate it. See `followKeyboard` and `isWriting` in `Main.scala` of the
   web client, and `isInScrollable` in `Dialog.scala`. A change there has to be tried on a real iPhone.
-- `main.js` is 436 kB zipped (v0.2.6). We use the newest stable version of Laminar, which was not the newest one on Maven on 2026-12-23.
+- `main.js` is 436 kB zipped (v0.2.6), built with `fullLinkJS`. An earlier version was 330 kB, and 190 kB with the Closure compiler. The founder decided on 2027-01-01 not to
+  use Closure, since Scala.js is about to drop the support for it. We use the newest stable version of Laminar, which was not the newest one on Maven on 2026-12-23.
 
 ## Not decided or not done
 
