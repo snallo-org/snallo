@@ -52,6 +52,8 @@ object Main:
 
   /** On an iPhone the keyboard covers the page instead of making it lower, so the page has to be told how much is visible.
     * The web browser may also move the visible part down when a field gets the focus, before or after the keyboard has opened.
+    * Otherwise it only moves when the user drags the page past its end. The web browser moves it back by itself, and the page would
+    * shake if we did that too.
     */
   private def followKeyboard(): Unit =
     val visible = dom.window.asInstanceOf[js.Dynamic].visualViewport
@@ -64,14 +66,18 @@ object Main:
           style.removeProperty("--visible-top")
         else
           style.setProperty("--visible-height", s"${visible.height}px")
-          style.setProperty("--visible-top", s"${visible.offsetTop}px")
+          style.setProperty("--visible-top", if isWriting then s"${visible.offsetTop}px" else "0px")
           // The channels fit in what is visible, but other pages can be long, and then it is the user who scrolls.
-          if isResized || dom.document.querySelector(".app") != null then dom.window.scrollTo(0, 0)
+          if isResized || isWriting && dom.document.querySelector(".app") != null then dom.window.scrollTo(0, 0)
           if isResized then showField()
       val onResize: js.Function1[js.Any, Unit] = _ => update(isResized = true)
       val onScroll: js.Function1[js.Any, Unit] = _ => update(isResized = false)
       visible.addEventListener("resize", onResize)
       visible.addEventListener("scroll", onScroll)
+
+  /** The focus is in a field that opens the keyboard of a phone. */
+  private def isWriting: Boolean =
+    Option(dom.document.activeElement).exists(_.matches("textarea, input:not([type=radio])"))
 
   /** Above the keyboard a box can be lower than what is in it. Then the field where the user writes is moved to the middle of the box.
     * Only the box is scrolled, and not the page, as `scrollIntoView` may do.

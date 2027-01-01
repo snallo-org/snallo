@@ -58,6 +58,29 @@ class WebClientLayoutSuite extends BrowserSuite:
     alma.waitForText("ännu ett")
     TestBrowser.waitUntil("the log is at the end")(distance < 2)
 
+  browserTest("settingsShake: without a keyboard nothing is moved when the user drags the page past its end on an iPhone"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val alma = join(browser.newClient(390, 844, isPhone = true), link)
+    alma.click(".open-settings")
+    alma.waitFor("!!document.querySelector('.box')")
+    alma.eval("window.nbrOfScrolls = 0; window.scrollTo = () => { window.nbrOfScrolls += 1 }")
+    def top = alma.eval("document.querySelector('.box').getBoundingClientRect().top").num
+    val before = top
+    for offset <- Seq(6, 14, 9, -5, 0) do
+      alma.imitateVisible("offsetTop", offset, "scroll")
+      assertEquals(top, before, s"$offset")
+    assertEquals(alma.eval("window.nbrOfScrolls").num, 0.0)
+    // With the focus in a field the box follows, see editAboveKeyboard.
+    alma.eval("document.querySelector('.mail input').focus()")
+    alma.imitateVisible("height", 420, "resize")
+    alma.imitateVisible("offsetTop", 200, "scroll")
+    alma.waitFor("(r => r.top >= 200 && r.bottom <= 620)(document.querySelector('.box').getBoundingClientRect())")
+    alma.eval("document.activeElement.blur()")
+    alma.stopImitatingVisible()
+    assertEquals(top, before)
+
   browserTest("narrowAndWide: everything fits without scrolling sideways, on small and large screens"): f =>
     import f.*
     val link = server.adminLink("Alma")
