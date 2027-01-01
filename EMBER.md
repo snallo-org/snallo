@@ -70,8 +70,10 @@ order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder
    can be changed later is only true together with `changeUserId`.
 2. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining. New in v0.2.1:
    `useSuggestion`, `personalData` and the first one in `noSnalls`.
-3. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: do the text box and the
-   dialog for editing a snall stay above the keyboard (`followKeyboard` in `Main.scala` of the web client), and is the key still there after some days?
+3. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: does the text box
+   stay above the keyboard, and is the key still there after some days?
+4. Correct `bug/open/bug-20270101-1937-editAboveKeyboard.md` in snallo-reqt: on an iPhone the box for editing a snall is partly outside the screen
+   (`followKeyboard` in `Main.scala` of the web client). It has to be tried on an iPhone, so do it together with a deploy.
 
 Later: `/open/userid/snalls` and other open channels wait until snalls can be flagged, and so do pictures. Decided by the founder on 2027-01-01.
 
