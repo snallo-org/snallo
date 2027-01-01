@@ -34,6 +34,8 @@ class View(state: Signal[ClientState], language: Language, tell: Input => Unit):
         JoinForm(state, texts, tell).element,
         p(cls := "muted", texts.joinHow),
         p(cls := "muted", texts.earlyVersion),
+        // In a new tab, so that what is written in the form is not lost.
+        p(cls := "personal-data", a(href := texts.personalDataAddress, target := "_blank", rel := "noopener", texts.personalData)),
       )
     case Access.Invited(code, Some(InviteInfo.ForClient(name))) =>
       val isPressed = Var(false)

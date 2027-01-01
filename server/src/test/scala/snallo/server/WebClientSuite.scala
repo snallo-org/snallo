@@ -13,6 +13,8 @@ class WebClientSuite extends BrowserSuite:
     alma.savePicture("me-empty-swedish")
     say(alma, "köp mjölk")
     waitForTexts(alma, "köp mjölk")
+    alma.waitForText("Det här är din egen kanal") // also when something is written there
+    alma.savePicture("me-swedish")
     server.stop()
     server.start()
     alma.reload()
@@ -49,6 +51,49 @@ class WebClientSuite extends BrowserSuite:
     tab.waitForText("almaal2 is free")
     tab.click(".front button.main")
     waitForPlace(tab, "/snallian/almaal2/me")
+
+  browserTest("chooseUserId: the field for the userid can be emptied, and the suggestion comes back only when asked for"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    val tab = browser.newClient(390, 844, isPhone = true).open(link)
+    val userId = "document.querySelector('input[name=userid]').value"
+    def empty() =
+      tab.click("input[name=userid]")
+      tab.eval("document.querySelector('input[name=userid]').select()")
+      tab.press("Backspace", 8)
+      tab.waitFor(s"$userId == ''")
+    tab.write(".join input[name=name]", "Alma Al")
+    tab.waitForText("almaal is free")
+    assert(tab.isTrue("!document.querySelector('.follow')"), "it already follows the name")
+    empty()
+    tab.write(".join input[name=name]", "m")
+    Thread.sleep(500) // longer than it takes to check a userid
+    assertEquals(tab.eval("document.querySelector('.join input[name=name]').value").str, "Alma Alm")
+    assertEquals(tab.eval(userId).str, "", "the suggestion came back by itself")
+    assert(tab.isTrue("document.querySelector('.front button.main').disabled"))
+    tab.savePicture("join-emptied")
+    tab.click(".follow")
+    tab.waitForText("almaalm is free")
+    assertEquals(tab.eval(userId).str, "almaalm")
+    empty()
+    tab.command("Input.insertText")("text" -> "bosse")
+    tab.waitForText("bosse is free")
+    tab.click(".front button.main")
+    waitForPlace(tab, "/snallian/bosse/me")
+
+  browserTest("personalDataExplained: the page for joining has a link to what snallo does with personal data, in the same language"): f =>
+    import f.*
+    val link = server.adminLink("Alma")
+    server.start()
+    for (language, address) <- Seq("sv-SE" -> "https://snallo.org/#gdpr-sv", "en-GB" -> "https://snallo.org/#gdpr") do
+      val tab = browser.newClient(390, 844, isPhone = true, languages = language).open(link)
+      tab.waitFor("!!document.querySelector('.personal-data a')")
+      assertEquals(tab.eval("document.querySelector('.personal-data a').href").str, address)
+      // What has been written in the form would be lost if it opened in the same tab.
+      assertEquals(tab.eval("document.querySelector('.personal-data a').target").str, "_blank")
+      tab.eval("document.querySelector('.personal-data').scrollIntoView()")
+      tab.savePicture(s"join-personal-data-${language.take(2)}")
 
   browserTest("inviteToChannel, sendAndReceive, comeBackLater, linkWorksOnce: a family chats, and the server is restarted"): f =>
     import f.*
@@ -112,6 +157,7 @@ class WebClientSuite extends BrowserSuite:
     val alma = join(browser.newClient(390, 844, isPhone = true, languages = "sv-SE"), links(0), connected = "Ansluten")
     val bo = join(browser.newClient(1280, 800), links(1), "Bo")
     for tab <- Seq(alma, bo) do goTo(tab, "/snallo/help")
+    assert(!alma.pageText.contains("Det här är din egen kanal"))
     say(alma, "Hur byter man sprk?")
     waitForTexts(bo, "Hur byter man sprk?")
     say(alma, "hoppsan")

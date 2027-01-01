@@ -36,12 +36,17 @@ trait Texts:
   def userIdFree(userId: String): String
   /** Followed by a button with another one. */
   def userIdTaken(userId: String): String
+  /** A button that makes the userid follow the name again. */
+  def useSuggestion: String
   def userIdHow: String
   def join: String
   def joinHow: String
   def joinWhere(host: String): String
   def copyLink: String
   def earlyVersion: String
+  def personalData: String
+  /** Where it is explained. */
+  def personalDataAddress: String
   def welcomeBack(name: String): String
   def newClientHow: String
   def useHere: String
@@ -135,6 +140,8 @@ trait Texts:
 
   def tooLong(nbrOfCharacters: Int): String
   def earlier: String
+  /** Always at the top of one's own channel. */
+  def onlyForMe: String
   def noSnalls(audience: Audience): String
   def newSnalls: String
   def writeSnall(audience: Audience): String
@@ -186,12 +193,15 @@ object EnglishTexts extends Texts:
   val userIdLetters    = "The letters a-z, digits and _"
   def userIdFree(userId: String)  = s"$userId is free."
   def userIdTaken(userId: String) = s"$userId cannot be used. What about this one?"
+  val useSuggestion = "Use the suggestion"
   val userIdHow = "All Snallians can see your name and your userid. The idea is that we use our real names, but if you have a reason not to, a made-up name is fine. The userid cannot be changed later."
   val join         = "Join"
   val joinHow      = "snallo then remembers you in this web browser, without a password. You do not need the link again."
   def joinWhere(host: String) = s"Did the link open inside another app, such as a chat? Then copy it, and paste it at $host in your usual web browser instead."
   val copyLink     = "Copy the link"
   val earlyVersion = "This is an early test version. What you write is not end-to-end encrypted: whoever runs the server can read it."
+  val personalData        = "What snallo does with your personal data (GDPR)"
+  val personalDataAddress = "https://snallo.org/#gdpr"
   def welcomeBack(name: String) = s"Welcome back, $name"
   val newClientHow = "You can now use snallo here too. The link works once, and then snallo remembers you in this web browser."
   val useHere      = "Use snallo here"
@@ -308,8 +318,9 @@ object EnglishTexts extends Texts:
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters characters too long"
   val earlier      = "Show earlier snalls"
+  val onlyForMe    = "This is your own channel, for your own notes, such as things to remember. It is meant to have only one member: you."
   def noSnalls(audience: Audience) = audience match
-    case Audience.OnlyMe   => "This is your own channel, and only you can see it. Write a snall to remember something! Do not keep passwords here, since whoever runs the server could read them."
+    case Audience.OnlyMe   => "No snalls yet. Write the first one, to remember something! Do not keep passwords here, since whoever runs the server could read them."
     case Audience.Members  => "No snalls yet. A snall is a message on snallo. Write the first one!"
     case Audience.Everyone => "No snalls yet. Ask for help with snallo here. All Snallians can read and answer."
   val newSnalls    = "New snalls ↓"
@@ -367,12 +378,15 @@ object SwedishTexts extends Texts:
   val userIdLetters    = "Bokstäverna a-z, siffror och _"
   def userIdFree(userId: String)  = s"$userId är ledigt."
   def userIdTaken(userId: String) = s"$userId går inte att använda. Vad sägs om det här?"
+  val useSuggestion = "Använd förslaget"
   val userIdHow = "Alla snallianer kan se ditt namn och ditt userid. Tanken är att alla har sitt riktiga namn, men har du skäl att inte ha det går det bra med ett påhittat. Ditt userid går inte att byta senare."
   val join         = "Gå med"
   val joinHow      = "Sedan kommer snallo ihåg dig i den här webbläsaren, utan lösenord. Du behöver inte länken igen."
   def joinWhere(host: String) = s"Öppnades länken inuti en annan app, till exempel en chatt? Kopiera den då, och klistra in den på $host i din vanliga webbläsare i stället."
   val copyLink     = "Kopiera länken"
   val earlyVersion = "Det här är en tidig testversion. Det du skriver är inte totalsträckskrypterat: den som sköter servern kan läsa det."
+  val personalData        = "Vad snallo gör med dina personuppgifter (GDPR)"
+  val personalDataAddress = "https://snallo.org/#gdpr-sv"
   def welcomeBack(name: String) = s"Välkommen tillbaka, $name"
   val newClientHow = "Nu kan du använda snallo här också. Länken fungerar en gång, och sedan kommer snallo ihåg dig i den här webbläsaren."
   val useHere      = "Använd snallo här"
@@ -489,8 +503,9 @@ object SwedishTexts extends Texts:
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters tecken för långt"
   val earlier      = "Visa tidigare snallar"
+  val onlyForMe    = "Det här är din egen kanal, för egna anteckningar, till exempel sådant du vill komma ihåg. Den är tänkt att bara ha en medlem: du."
   def noSnalls(audience: Audience) = audience match
-    case Audience.OnlyMe   => "Det här är din egen kanal, och bara du kan se den. Skriv en snall för att komma ihåg något! Spara inga lösenord här, för den som sköter servern skulle kunna läsa dem."
+    case Audience.OnlyMe   => "Inga snallar än. Skriv den första, för att komma ihåg något! Spara inga lösenord här, för den som sköter servern skulle kunna läsa dem."
     case Audience.Members  => "Inga snallar än. En snall är ett meddelande på snallo. Skriv den första!"
     case Audience.Everyone => "Inga snallar än. Här kan du be om hjälp med snallo. Alla snallianer kan läsa och svara."
   val newSnalls    = "Nya snallar ↓"

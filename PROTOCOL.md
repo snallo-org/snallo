@@ -1,6 +1,6 @@
 # snallo protocol
 
-**Status: version 4 (2026-12-31).** It may change without a new version number until alpha is released. The messages are defined in
+**Status: version 4 (2026-12-31).** The messages are defined in
 [`Protocol.scala`](common/src/main/scala/snallo/Protocol.scala) and
 [`model.scala`](common/src/main/scala/snallo/model.scala).
 

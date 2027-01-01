@@ -49,6 +49,7 @@ class ChannelView(leaf: LeafId, audience: Audience, state: Signal[ClientState], 
 
   val element: HtmlElement = sectionTag(
     cls := "chat",
+    Option.when(audience == Audience.OnlyMe)(p(cls := "purpose muted", texts.onlyForMe)),
     log,
     child.maybe <-- menu.dialog,
     child.maybe <-- closedBy.map(by => Option.when(by.nonEmpty)(
