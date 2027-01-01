@@ -75,3 +75,53 @@ class EventLogSuite extends munit.FunSuite:
     // The file has what each entry said when it was written.
     val inFile = log.entries ++ events.zipWithIndex.map((event, i) => Entry(EntryNr(i + 4), event))
     assertEquals(EventLog.fromFile(inFile), changed)
+
+  /** What each entry said when it was written. */
+  private def inFile(events: Event*): Vector[Entry] = events.toVector.zipWithIndex.map((event, i) => Entry(EntryNr(i + 1), event))
+
+  private def textsIn(entries: Vector[Entry]): Vector[String] = entries.map(_.event).collect:
+    case Event.Snalled(_, _, _, content, _) => content.textIfAny
+    case Event.Edited(_, _, _, content)     => content.textIfAny
+  .flatten
+
+  test("purgeDeleted: each version is removed when it was replaced long enough ago, and what a snall says now is never removed"):
+    val file = inFile(snalled(alma, "a1", "one"), snalled(alma, "a2", "two"), edited(1, "uno", 5), edited(1, "ein", 7), Event.Deleted(alma, Millis(9), EntryNr(2)))
+    def textsAfter(until: Long) = textsIn(EventLog.purged(file, Millis(until)))
+    assertEquals(EventLog.purged(file, Millis(4)), file)
+    assertEquals(textsAfter(5).toSet, Set("uno", "two", "ein"))
+    assertEquals(textsAfter(7).toSet, Set("two", "ein"))
+    assertEquals(textsAfter(9).toSet, Set("ein"))
+    EventLog.purged(file, Millis(9))(1).event match // who and when is left
+      case Event.Snalled(by, at, _, content, _) => assertEquals((by, at, content), (alma, Millis(0), Content.Deleted(Millis(9))))
+      case other => fail(s"unexpected: $other")
+
+  test("purgeDeleted: nobody notices a purge, whatever has happened, and only what should be kept is left"):
+    val random = scala.util.Random(20270101)
+    for round <- 1 to 300 do
+      // For each snall: when each of its texts was replaced, if it was. Each text is different.
+      var replacedAt = Map.empty[String, Long]
+      var now = Map.empty[Long, String]
+      val events = (1 to random.between(1, 25)).toVector.map: nr =>
+        val at = nr * 10L
+        val open = now.keys.toVector.sorted
+        if open.isEmpty || random.nextInt(3) == 0 then
+          now += nr.toLong -> s"text$nr"
+          Event.Snalled(alma, Millis(at), SendId(s"s$nr"), Content.Plain(s"text$nr"))
+        else
+          val snall = open(random.nextInt(open.size))
+          replacedAt += now(snall) -> at
+          if random.nextInt(3) == 0 then
+            now -= snall
+            Event.Deleted(alma, Millis(at), EntryNr(snall))
+          else
+            now += snall -> s"text$nr"
+            edited(snall, s"text$nr", at)
+      val file = inFile(events*)
+      val until = random.nextInt(260).toLong
+      val purged = EventLog.purged(file, Millis(until))
+      assertEquals(EventLog.fromFile(purged), EventLog.fromFile(file), s"round $round")
+      assertEquals(textsIn(purged).toSet, now.values.toSet ++ replacedAt.collect { case (text, at) if at > until => text }, s"round $round")
+      assertEquals(EventLog.purged(purged, Millis(until)), purged, s"round $round")
+      // It makes no difference if it also was purged earlier.
+      val earlier = EventLog.purged(file, Millis(random.nextInt(until.toInt + 1).toLong))
+      assertEquals(EventLog.purged(earlier, Millis(until)), purged, s"round $round")

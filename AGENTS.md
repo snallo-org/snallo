@@ -83,5 +83,8 @@ The table at [snallo.org](https://snallo.org/#words) is for users, and the code 
 - `AskForMailLink` must get the same answer, and as quickly, whether the address is known or not. That is why the links are made in a step of
   its own (`Effect.MakeMailLinks`).
 - Mail addresses are in `mails.jsonl`, which is replaced each time, unlike the logs: an address that is removed must be gone.
+- Logs are only added to, with one exception: `StateStore.purge` replaces the file of a leaf with one where old texts are gone. The rule is
+  `EventLog.purged`, and the log in memory must be the same before and after. So a new event or field that has a text from a Snallian,
+  and that can be changed or deleted, has to be handled there too.
 - When searching and replacing, use `git grep`, so that `target/` is left alone.
 - A JVM that is stopped with SIGTERM exits with 143. That is a normal stop.

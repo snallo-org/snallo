@@ -64,8 +64,9 @@ trait Env:
 
 /** The rules of the server, without network and files: a state and a message give a new state and some effects.
   * @param canMail if there is a mail server
+  * @param purgeAfterDays only to tell the clients
   */
-class Core(env: Env, canMail: Boolean = false, build: String = ""):
+class Core(env: Env, canMail: Boolean = false, build: String = "", purgeAfterDays: Int = Protocol.PurgeAfterDays):
   import Effect.*, Reason.*
 
   type Result = (State, Vector[Effect])
@@ -93,7 +94,7 @@ class Core(env: Env, canMail: Boolean = false, build: String = ""):
       case (Hello(Protocol.Version), _) =>
         val challenge = Challenge(env.newSecret())
         val next = withConnection(state, from, connection.copy(challenge = Some(challenge)))
-        (next, Vector(Send(from, ToClient.Welcome(Protocol.Version, challenge, canMail, build))))
+        (next, Vector(Send(from, ToClient.Welcome(Protocol.Version, challenge, canMail, build, purgeAfterDays))))
 
       case (Hello(_), _) =>
         val (next, effects) = failed(state, from, WrongVersion)

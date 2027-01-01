@@ -44,6 +44,10 @@ class EventStore private (dir: Path, lockFile: FileChannel) extends AutoCloseabl
     finally file.close()
     files.remove(log).foreach(_.close())
     Files.move(temporary, pathOf(log), ATOMIC_MOVE, REPLACE_EXISTING)
+    // Otherwise the old file could come back after a power failure, without what has been added to the new one.
+    if EventStore.hasPermissions(dir) then
+      val directory = FileChannel.open(dir, READ)
+      try directory.force(true) finally directory.close()
 
   def close(): Unit =
     files.values.foreach(_.close())
@@ -73,7 +77,9 @@ object EventStore:
   def open(dir: Path): Either[String, EventStore] =
     createPrivateDirectory(dir)
     val lockFile = openPrivateFile(dir.resolve("lock"))
-    if takeLock(lockFile) then Right(EventStore(dir, lockFile))
+    if takeLock(lockFile) then
+      deleteHalfReplacements(dir)
+      Right(EventStore(dir, lockFile))
     else
       lockFile.close()
       Left(s"$dir is used by another snallo server. Stop it first.")
@@ -98,6 +104,11 @@ object EventStore:
   def allOrFirstProblem[A](results: Vector[Either[String, A]]): Either[String, Vector[A]] =
     val (problems, values) = results.partitionMap(identity)
     problems.headOption.toLeft(values)
+
+  /** If the server was stopped in the middle of `replaceAll`, something that should be gone could otherwise stay in the new file. */
+  private def deleteHalfReplacements(dir: Path): Unit =
+    val found = Files.newDirectoryStream(dir, "*.new")
+    try found.forEach(Files.delete(_)) finally found.close()
 
   /** False if another server has the lock. */
   private def takeLock(lockFile: FileChannel): Boolean =

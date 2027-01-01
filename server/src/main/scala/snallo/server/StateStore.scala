@@ -41,6 +41,15 @@ class StateStore(store: EventStore):
 
   def save(moved: BookmarkMoved): Unit = store.append(bookmarkLog, moved)
 
+  /** Removes what snalls said before they were edited or deleted at this time or earlier. Nothing changes in the state, where it
+    * already is gone.
+    */
+  def purge(logs: Map[LeafId, EventLog], until: Millis): Unit =
+    for (id, log) <- logs if log.entries.exists(EventLog.isChangeUntil(until)) do
+      val entries = store.readAll[Entry](leafLog(id)).fold(problem => throw IllegalStateException(problem), identity)
+      val purged = EventLog.purged(entries, until)
+      if purged != entries then store.replaceAll(leafLog(id), purged)
+
   /** Not added to a log, since an address that has been removed should be gone. */
   def save(mails: Seq[MailAddress]): Unit = store.replaceAll(mailLog, mails)
 

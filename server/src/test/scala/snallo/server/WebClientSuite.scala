@@ -203,6 +203,7 @@ class WebClientSuite extends BrowserSuite:
     alma.eval("document.querySelectorAll('.snall .more')[1].click()")
     alma.click(".choices .delete")
     alma.waitForText("Ta bort din snall?")
+    alma.waitForText("Texten raderas från servern efter 30 dagar, och från backuperna inom 90 dagar.")
     fits(alma, "delete")
     alma.savePicture("snall-delete")
     alma.click(".box button.main")

@@ -59,3 +59,4 @@ class JsonSuite extends munit.FunSuite:
     def welcome(more: String) = Json.decode[ToClient](s"""{"type":"Welcome","version":4,"challenge":"9fQz","canMail":true$more}""")
     assertEquals(welcome(""), Some(ToClient.Welcome(4, Challenge("9fQz"), canMail = true)))
     assertEquals(welcome(""","build":"v1.0.0-abc","somethingNew":[1]"""), Some(ToClient.Welcome(4, Challenge("9fQz"), canMail = true, "v1.0.0-abc")))
+    assertEquals(welcome(""","purgeAfterDays":7"""), Some(ToClient.Welcome(4, Challenge("9fQz"), canMail = true, purgeAfterDays = 7)))

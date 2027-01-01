@@ -156,7 +156,8 @@ trait Texts:
   def save: String
   def delete: String
   def deleteSnall: String
-  def deleteSnallHow: String
+  /** @param purgeAfterDays how long the server keeps the text. Backups are kept for at most `MaxBackupDays` more */
+  def deleteSnallHow(purgeAfterDays: Int): String
   def deletedSnall: String
   def unknown: String
 
@@ -339,7 +340,9 @@ object EnglishTexts extends Texts:
   val save         = "Save"
   val delete       = "Delete"
   val deleteSnall  = "Delete your snall?"
-  val deleteSnallHow = "Others see that a snall has been deleted, but not what it said. You cannot undo this. The text is removed from the server after 30 days, and from the backups within 90 days."
+  def deleteSnallHow(purgeAfterDays: Int) =
+    val days = if purgeAfterDays == 1 then "1 day" else s"$purgeAfterDays days"
+    s"Others see that a snall has been deleted, but not what it said. You cannot undo this. The text is removed from the server after $days, and from the backups within ${purgeAfterDays + Protocol.MaxBackupDays} days."
   val deletedSnall = "Deleted snall"
   val unknown      = "Unknown"
 
@@ -524,7 +527,9 @@ object SwedishTexts extends Texts:
   val save         = "Spara"
   val delete       = "Ta bort"
   val deleteSnall  = "Ta bort din snall?"
-  val deleteSnallHow = "Andra ser att en snall är borttagen, men inte vad som stod. Du kan inte ångra det. Texten raderas från servern efter 30 dagar, och från backuperna inom 90 dagar."
+  def deleteSnallHow(purgeAfterDays: Int) =
+    val days = if purgeAfterDays == 1 then "1 dag" else s"$purgeAfterDays dagar"
+    s"Andra ser att en snall är borttagen, men inte vad som stod. Du kan inte ångra det. Texten raderas från servern efter $days, och från backuperna inom ${purgeAfterDays + Protocol.MaxBackupDays} dagar."
   val deletedSnall = "Borttagen snall"
   val unknown      = "Okänd"
 

@@ -81,7 +81,7 @@ This is how a snallo client talks to the server. The requirements are in
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `Welcome` | `version`, `challenge`, `canMail`, `build` | Answer to `Hello`. The challenge is random and new for each connection. `canMail` is false if the server has no mail server. `build` is which build of snallo the server has, see below. |
+| `Welcome` | `version`, `challenge`, `canMail`, `build`, `purgeAfterDays` | Answer to `Hello`. The challenge is random and new for each connection. `canMail` is false if the server has no mail server. `build` is which build of snallo the server has, see below. `purgeAfterDays` is how long the server keeps what has been deleted, and is left out if it is 30. |
 | `InviteFound` | `code`, `invite` | Answer to `LookAtInvite`. `ForPerson` has the name of the inviter and the path of the leaf, which both can be null. It is the same for a group. `ForClient` has the name of the Snallian. |
 | `UserIdChecked` | `userId`, `suggestion` | Answer to `CheckUserId`. The suggestion is the same userid if it is free, and otherwise one that is. |
 | `SignedIn` | `snallian`, `client`, `snallians`, `branches`, `leaves`, `bookmarks` | The client is accepted. Who you are, the Snallians you meet somewhere, the branches where you can create leaves, the leaves you can see, and how far you have read in each. |
@@ -100,6 +100,7 @@ This is how a snallo client talks to the server. The requirements are in
 
 ```json
 {"type":"Welcome","version":4,"challenge":"9fQz","canMail":true,"build":"v0.2.0-a3bc3ba"}
+{"type":"Welcome","version":4,"challenge":"9fQz","canMail":true,"build":"v0.2.5-a3bc3ba","purgeAfterDays":7}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForPerson","by":"Alma","path":"/snallian/alma/family"}}
 {"type":"InviteFound","code":"kX3v","invite":{"type":"ForClient","name":"Alma"}}
 {"type":"UserIdChecked","userId":"alma","suggestion":"alma2"}
@@ -269,6 +270,9 @@ it the content `Deleted`.
 
 - The server makes the same change before it answers a `Read` message, also in the entries for earlier edits. So what a snall said before is never sent
   to anyone. It is still in the file on the server, until it is purged.
+- The server **purges** its files when it starts, and then once an hour. What a snall said before it was edited or deleted is removed
+  `purgeAfterDays` after that happened. Each version counts for itself. What is left of a deleted snall is who wrote it and when. Numbers stay the
+  same, and clients do not notice anything.
 - The answer is the new entry, to everyone who can see the leaf. If the snall already says that, or already is deleted, only the
   one who asked gets an answer, with the entry of the snall.
 - A snall that is deleted cannot be edited. In a direct channel that is closed, snalls can be deleted but not edited.

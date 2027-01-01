@@ -12,6 +12,7 @@ import java.nio.file.{Files, InvalidPathException, Path}
   * @param isBehindProxy true if everyone comes through a proxy, which tells where they come from in X-Forwarded-For. Then
   *                      nobody else may be able to reach the port, since they could say that they are anyone.
   * @param mail    how to send mail. Without a mail server snallo works, but cannot send any.
+  * @param purgeAfterDays how long what a snall said before it was edited or deleted is kept
   */
 case class Config(
   url: String = "http://localhost:8080",
@@ -20,6 +21,7 @@ case class Config(
   dataDir: Path = Path.of("data"),
   isBehindProxy: Boolean = false,
   mail: MailSettings = MailSettings(),
+  purgeAfterDays: Int = snallo.Protocol.PurgeAfterDays,
 ):
 
   /** Web pages from other places than this may not connect. Written as web browsers do: in small letters, and without the
@@ -90,10 +92,16 @@ object Config:
     case "mail.passwordFile" =>
       if value.isEmpty then Right(config.copy(mail = config.mail.copy(passwordFile = None)))
       else path(value).map(p => config.copy(mail = config.mail.copy(passwordFile = Some(p)))).toRight(s"$name is not a file name: $value")
+    case "purge.afterDays" => number(name, value, max = MaxPurgeDays).map(n => config.copy(purgeAfterDays = n))
     case _ => Left(s"unknown setting: $name")
 
-  private def port(name: String, value: String): Either[String, Int] =
-    value.toIntOption.filter(p => p >= 0 && p <= 65535).toRight(s"$name is not a number from 0 to 65535: $value")
+  /** Ten years. */
+  private val MaxPurgeDays = 3650
+
+  private def port(name: String, value: String): Either[String, Int] = number(name, value, max = 65535)
+
+  private def number(name: String, value: String, max: Int): Either[String, Int] =
+    value.toIntOption.filter(n => n >= 0 && n <= max).toRight(s"$name is not a number from 0 to $max: $value")
 
   private def read(path: Path): Either[String, String] =
     try Right(Files.readString(path, StandardCharsets.UTF_8))

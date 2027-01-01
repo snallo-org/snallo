@@ -29,6 +29,7 @@ case class ClientState(
   directFromMe: Vector[SnallianId] = Vector.empty, // they have not said yes yet
   invitation: Option[Invitation] = None,
   canMail: Boolean = false,              // the server can send mail
+  purgeAfterDays: Int = Protocol.PurgeAfterDays, // how long the server keeps what has been deleted
   mail: Option[String] = None,           // the confirmed address of this Snallian
   mailToConfirm: Option[String] = None,  // a code has been sent to it
   mailProblem: Option[Reason] = None,

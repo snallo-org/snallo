@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.file.{Files, Path}
 import java.time.Duration
 import java.util.concurrent.{CompletionStage, ExecutionException, LinkedBlockingQueue, TimeUnit}
+import scala.jdk.CollectionConverters.*
 
 /** System tests: a real server on a free port, and clients that talk to it over the network. */
 class SnalloServerSuite extends munit.FunSuite:
@@ -60,7 +61,7 @@ class SnalloServerSuite extends munit.FunSuite:
     def isSilent: Boolean = received.poll(300, TimeUnit.MILLISECONDS) == null
 
     def challenge(): Challenge = ask(ToServer.Hello(Protocol.Version)) match
-      case ToClient.Welcome(_, challenge, _, _) => challenge
+      case ToClient.Welcome(_, challenge, _, _, _) => challenge
       case other => fail(s"unexpected: $other")
     def accept(code: InviteCode, client: TestClient, name: String = "Alma"): ToClient.SignedIn =
       ask(ToServer.AcceptInvite(code, client.key, client.sign(challenge()), Some(Profile(UserId.from(name).get, name)))) match
@@ -94,12 +95,13 @@ class SnalloServerSuite extends munit.FunSuite:
     limits: SnalloServer.Limits = SnalloServer.Limits(),
     env: Env = RealEnv,
     onUnexpected: Throwable => Unit = throw _,
+    purgeAfterDays: Int = Protocol.PurgeAfterDays,
   )(use: Int => A): A =
     val eventStore = EventStore.open(dir).orFail
     val store = StateStore(eventStore)
     val state = Admin(store, RealEnv).loadWithHelp().orFail
     @volatile var fatal = Option.empty[Throwable]
-    val server = SnalloServer(config(dir), state, store, env, limits, onUnexpected, onFatal = e => fatal = Some(e))
+    val server = SnalloServer(config(dir).copy(purgeAfterDays = purgeAfterDays), state, store, env, limits, onUnexpected, onFatal = e => fatal = Some(e))
     server.start()
     try use(server.port)
     finally
@@ -337,6 +339,46 @@ class SnalloServerSuite extends munit.FunSuite:
       gaveUp.waitUntilTrue()
       assert(alma.isSilent)
     finally server.stop()
+
+  directories.test("purgedIsGone: after the number of days that is set, a deleted text is nowhere on the disk, also if the server has been off"): dir =>
+    val code = inviteAdmin(dir, "Alma")
+    @volatile var daysLater = 0.0
+    val env = new Env:
+      export RealEnv.{newId, newSecret, newDigits, hash, isSigned}
+      def now() = Millis(RealEnv.now().value + (daysLater * 24 * 60 * 60 * 1000).toLong)
+    val often = SnalloServer.Limits(tick = Duration.ofMillis(20), purge = Duration.ofMillis(20))
+    def onDisk(text: String) =
+      val files = Files.newDirectoryStream(dir, "*.jsonl") // the server may be replacing one of them right now
+      try files.asScala.exists(Files.readString(_).contains(text)) finally files.close()
+    def delete(client: Client, leaf: LeafId, nr: Int) =
+      client.send(ToServer.DeleteSnall(leaf, EntryNr(nr)))
+      client.nextEntries()
+    val phone = TestClient()
+    val (help, id) = withServer(dir, often, env, purgeAfterDays = 7): port =>
+      val alma = Client(port)
+      assertEquals(alma.ask(ToServer.Hello(Protocol.Version)).asInstanceOf[ToClient.Welcome].purgeAfterDays, 7)
+      val in = alma.accept(code, phone)
+      val help = helpIn(in)
+      for (text, i) <- Seq("first", "second", "third").zipWithIndex do alma.write(snall(help, s"$i", text))
+      delete(alma, help, 1)
+      daysLater = 6.9
+      Thread.sleep(200)
+      assert(onDisk("first"))
+      delete(alma, help, 2)
+      daysLater = 7.1
+      val end = System.nanoTime() + 10_000_000_000L
+      while onDisk("first") do
+        if System.nanoTime() > end then fail("still on the disk")
+        Thread.sleep(20)
+      assert(onDisk("second"))
+      assertEquals(texts(alma.write(snall(help, "4", "fourth"))), Seq("fourth")) // everything goes on as usual
+      (help, in.client)
+    daysLater = 14
+    withServer(dir, env = env, purgeAfterDays = 7): port => // with the usual limits, so it is done when the server starts
+      val alma = Client(port)
+      alma.signIn(id, phone)
+      assert(!onDisk("second") && onDisk("third") && onDisk("fourth"))
+      assertEquals(texts(alma.ask(ToServer.ReadLatest(help, 10))), Seq("third", "fourth"))
 
   directories.test("newPhone: a Snallian who has lost the only phone is the same Snallian on the new one"): dir =>
     val code = inviteAdmin(dir, "Alma")

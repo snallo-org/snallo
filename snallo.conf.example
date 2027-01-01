@@ -15,6 +15,11 @@ server.dataDir=data
 # Then make sure that nobody can reach the port in any other way, since they could pretend to come from anywhere.
 server.isBehindProxy=false
 
+# When someone edits or deletes a snall, what it said before is removed from the files after this many days, 0 to 3650.
+# Snallians are told this number before they delete something, and that the text is gone from the backups 60 days later.
+# So do not keep any backup longer than 60 days.
+purge.afterDays=30
+
 # How to send mail: the mail server of your mail provider, which has to use encryption from the start (often port 465),
 # and the account to send from. Without a host, snallo cannot send mail.
 mail.host=

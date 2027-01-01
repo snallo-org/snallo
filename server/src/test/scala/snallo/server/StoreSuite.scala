@@ -90,6 +90,45 @@ class StoreSuite extends munit.FunSuite:
       assertEquals((1 to 2).map(nr => log.snall(EntryNr(nr)).get.content), Seq(Content.Plain("new"), Content.Deleted(at)))
       assertEquals(store.readAll[Entry](s"leaf-${channel.id.value}"), Right(Vector(entry(1), entry(2), edited, deleted)))
 
+  dirs.test("purgeDeleted: old texts are gone from the file, more can be added, and everything else is as before"): dir =>
+    def day(nr: Int) = Millis(at.value + nr * 24L * 60 * 60 * 1000)
+    def says(nr: Int, text: String) = Entry(EntryNr(nr), Event.Snalled(alma.id, day(nr), SendId(s"s$nr"), Content.Plain(text)))
+    val entries = Vector(says(1, "misspeled"), says(2, "unkind"), says(3, "kind"),
+      Entry(EntryNr(4), Event.Edited(alma.id, day(4), EntryNr(1), Content.Plain("misspelled"))),
+      Entry(EntryNr(5), Event.Deleted(alma.id, day(5), EntryNr(2))))
+    val file = dir.resolve(s"leaf-${channel.id.value}.jsonl")
+    withStore(dir): store =>
+      val states = StateStore(store)
+      changes.foreach(states.save)
+      entries.foreach(states.save(channel.id, _))
+      states.save(me.id, entry(1))
+      val before = states.load().orFail
+      val (oldFile, otherFile) = (Files.readString(file), Files.readString(dir.resolve(s"leaf-${me.id.value}.jsonl")))
+      def purge(until: Millis) = states.purge(before.logs, until)
+      purge(day(3))
+      assertEquals(Files.readString(file), oldFile)
+      purge(day(4))
+      assert(!Files.readString(file).contains("misspeled") && Files.readString(file).contains("unkind"))
+      purge(day(5))
+      assert(!Files.readString(file).contains("unkind"))
+      assertEquals(states.load(), Right(before))
+      val modified = Files.getLastModifiedTime(file)
+      purge(day(5)) // nothing more to do, so the file is left alone
+      assertEquals(Files.getLastModifiedTime(file), modified)
+      assertEquals(Files.readString(dir.resolve(s"leaf-${me.id.value}.jsonl")), otherFile)
+      states.save(channel.id, says(6, "more"))
+    withStore(dir): store =>
+      val log = StateStore(store).load().orFail.logs(channel.id)
+      assertEquals(log, EventLog.fromFile(entries :+ says(6, "more")))
+    assertEquals(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)), "rw-------")
+
+  dirs.test("purgeDeleted: what the server was writing when it was stopped does not stay on the disk"): dir =>
+    withStore(dir)(_.append("leaf-c1", entry(1)))
+    Files.writeString(dir.resolve("leaf-c1.new"), "half")
+    withStore(dir): store =>
+      assert(!Files.exists(dir.resolve("leaf-c1.new")))
+      assertEquals(store.readAll[Entry]("leaf-c1"), Right(Vector(entry(1))))
+
   dirs.test("mailAddress: an address that is removed or replaced does not stay on the disk"): dir =>
     val (alma, bo) = (SnallianId("m1"), SnallianId("m2"))
     withStore(dir): store =>

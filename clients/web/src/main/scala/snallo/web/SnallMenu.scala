@@ -75,7 +75,7 @@ class SnallMenu(leaf: LeafId, state: Signal[ClientState], texts: Texts, tell: In
     Dialog(Val(texts.deleteSnall), () => close(),
       h2(texts.deleteSnall),
       quote(text),
-      p(cls := "muted", texts.deleteSnallHow),
+      p(cls := "muted", child.text <-- state.map(_.purgeAfterDays).distinct.map(texts.deleteSnallHow)),
       div(
         cls := "row",
         button(

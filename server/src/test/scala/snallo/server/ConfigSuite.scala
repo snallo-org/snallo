@@ -11,13 +11,19 @@ class ConfigSuite extends munit.FunSuite:
   test("safeConfiguration: the example file has all settings, with their default values"):
     val example = Files.readString(Seq("snallo.conf.example", "../snallo.conf.example").map(Path.of(_)).find(Files.exists(_)).get)
     assertEquals(Config.parse(example), Right(Config()))
-    val names = example.linesIterator.filter(_.matches("(server|mail)\\..*")).map(_.takeWhile(_ != '=')).toSet
-    assertEquals(names, Set("server.url", "server.host", "server.port", "server.dataDir", "server.isBehindProxy",
+    val names = example.linesIterator.filter(_.matches("(server|mail|purge)\\..*")).map(_.takeWhile(_ != '=')).toSet
+    assertEquals(names, Set("purge.afterDays", "server.url", "server.host", "server.port", "server.dataDir", "server.isBehindProxy",
       "mail.host", "mail.port", "mail.address", "mail.passwordFile"))
 
   test("configureServer: all settings can be changed"):
     val text = "server.url = https://app.example.org\r\nserver.host=0.0.0.0\r\nserver.port=9000\r\nserver.dataDir=/srv/a=b\nserver.isBehindProxy=true"
     assertEquals(Config.parse(text), Right(Config("https://app.example.org", "0.0.0.0", 9000, Path.of("/srv/a=b"), isBehindProxy = true)))
+
+  test("configurePurge: the number of days can be changed, and is 30 if nothing is said"):
+    assertEquals(Config().purgeAfterDays, 30)
+    for days <- Seq(0, 7, 3650) do assertEquals(Config.parse(s"purge.afterDays=$days"), Right(Config(purgeAfterDays = days)))
+    for bad <- Seq("-1", "3651", "a month", "") do
+      assertEquals(Config.parse(s"purge.afterDays=$bad"), Left(s"line 1: purge.afterDays is not a number from 0 to 3650: $bad"))
 
   test("configureServer: mail needs a server, an account and a file with the password"):
     val text = "mail.host=smtp.example.org\nmail.port=4650\nmail.address=snallo@example.org\nmail.passwordFile=/etc/secret"

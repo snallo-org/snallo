@@ -58,6 +58,19 @@ object EventLog:
   def fromFile(entries: Vector[Entry]): EventLog =
     EventLog(entries.foldLeft(entries)((changedSoFar, entry) => changed(changedSoFar, entry.event)))
 
+  /** The entries of a file, without what snalls said before they were edited or deleted at this time or earlier. Each such text is
+    * replaced by the one that came after it, so `fromFile` gives the same log as before.
+    */
+  def purged(entries: Vector[Entry], until: Millis): Vector[Entry] =
+    entries.foldLeft(Vector.empty[Entry]): (earlier, entry) =>
+      (if isChangeUntil(until)(entry) then changed(earlier, entry.event) else earlier) :+ entry
+
+  /** If a snall was edited or deleted in this entry, at this time or earlier. */
+  def isChangeUntil(until: Millis)(entry: Entry): Boolean = entry.event match
+    case Event.Edited(_, at, _, _) => at.value <= until.value
+    case Event.Deleted(_, at, _)   => at.value <= until.value
+    case _                         => false
+
   /** The entries after an event. It only makes a difference if the event is about an earlier snall. */
   def changed(entries: Vector[Entry], event: Event): Vector[Entry] = event match
     case Event.Edited(_, at, snall, content) => replaced(entries, snall, content, Some(at))

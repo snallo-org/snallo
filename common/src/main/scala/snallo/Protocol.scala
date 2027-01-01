@@ -38,6 +38,12 @@ object Protocol:
   /** How many mails of the same kind snallo sends to the same address, or for the same Snallian. */
   val MaxNbrOfMailsPerDay = 5
 
+  /** What a snall said before it was edited or deleted is kept for this long, if the server does not say anything else. */
+  val PurgeAfterDays = 30
+
+  /** Whoever runs a server should not keep a backup longer than this. What is deleted is then gone after this and the days above. */
+  val MaxBackupDays = 60
+
   /** What a client signs. The prefix makes the signature useless for anything else than signing in to snallo. */
   def textToSign(challenge: Challenge): String = s"snallo-1:${challenge.value}"
 
@@ -73,8 +79,10 @@ enum ToServer:
 
 /** From the server to a client. */
 enum ToClient:
-  /** @param build of the web client that the server hands out, see `Build`. Empty if the server does not tell. */
-  case Welcome(version: Int, challenge: Challenge, canMail: Boolean, build: String = "")
+  /** @param build of the web client that the server hands out, see `Build`. Empty if the server does not tell.
+    * @param purgeAfterDays how long the server keeps what a snall said before it was edited or deleted
+    */
+  case Welcome(version: Int, challenge: Challenge, canMail: Boolean, build: String = "", purgeAfterDays: Int = Protocol.PurgeAfterDays)
   case InviteFound(code: InviteCode, invite: InviteInfo)
   case UserIdChecked(userId: UserId, suggestion: UserId)
   case SignedIn(

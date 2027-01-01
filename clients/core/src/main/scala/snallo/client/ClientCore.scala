@@ -318,8 +318,8 @@ object ClientCore:
       case _                => (next.copy(waitingSince = Some(now)), Vector(Sign(challenge)))
 
   private def received(state: ClientState, message: ToClient, now: Long): Result = message match
-    case ToClient.Welcome(_, challenge, canMail, build) =>
-      val (next, effects) = welcomed(state, challenge, canMail, now)
+    case ToClient.Welcome(_, challenge, canMail, build, purgeAfterDays) =>
+      val (next, effects) = welcomed(state.copy(purgeAfterDays = purgeAfterDays), challenge, canMail, now)
       (next, effects ++ Option.when(build.nonEmpty && build != Build.Id)(LoadAgain(Some(build))))
 
     case ToClient.InviteFound(code, invite) => inviteFound(state, code, invite, now)

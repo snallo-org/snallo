@@ -125,9 +125,17 @@ class SnalloServer(
 
   /** The only place where the state changes. */
   private def ownState(): Unit =
-    val core = Core(env, canMail = sendMail.isDefined, build = build)
+    val core = Core(env, canMail = sendMail.isDefined, build = build, purgeAfterDays = config.purgeAfterDays)
     val clients = mutable.Map.empty[ConnectionId, ConnectedClient]
     var state = initial
+    var purgedAt = System.nanoTime()
+
+    /** What was edited or deleted long enough ago. */
+    def purge(): Unit =
+      purgedAt = System.nanoTime()
+      val until = Millis(env.now().value - Duration.ofDays(config.purgeAfterDays).toMillis)
+      try store.purge(state.logs, until)
+      catch case NonFatal(e) => throw CannotSave(e)
 
     def save(effect: Effect): Unit =
       try effect match
@@ -190,7 +198,9 @@ class SnalloServer(
         effects.foreach(save)
         state = next
         effects.foreach(tell)
-      case Input.Tick => tick()
+      case Input.Tick =>
+        tick()
+        if System.nanoTime() - purgedAt > limits.purge.toNanos then purge()
       case Input.Stop => ()
 
     /** An unexpected error in a message must not disturb anyone but the client that sent it. */
@@ -206,6 +216,7 @@ class SnalloServer(
             case _                        => ()
 
     try
+      purge()
       var input = inputs.takeOrWait()
       while input != Input.Stop do
         handleOrDisconnect(input)
@@ -238,6 +249,7 @@ object SnalloServer:
   /** @param tick   how often the server checks that clients are still there
     * @param idle   a client that has not been heard from for this long is disconnected
     * @param signIn a client that has neither signed in nor shown an invitation after this long is disconnected
+    * @param purge  how often the server removes what was deleted long enough ago. It also does so when it starts
     * @param connectionsPerPlace how many connections there can be from one address at the same time
     * @param failuresPerPlace    after this many failed attempts to sign in during `failurePeriod`, an address has to wait
     */
@@ -245,6 +257,7 @@ object SnalloServer:
     tick: Duration = Duration.ofSeconds(25),
     idle: Duration = Duration.ofSeconds(75),
     signIn: Duration = Duration.ofSeconds(60),
+    purge: Duration = Duration.ofHours(1),
     // A group of friends on the same wifi can have one address together.
     connectionsPerPlace: Int = 100,
     failuresPerPlace: Int = 30,
