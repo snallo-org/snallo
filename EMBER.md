@@ -54,7 +54,7 @@ someone has committed since; read `git log` too.
   server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Deployed 2026-12-31. The loading
   worked on the computer of the founder when v0.2.1 was deployed, and an iPhone showed v0.2.2 without anyone loading the page again. Clients that are older than this have to be loaded again by hand
   the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
-- **v0.2.3 (e00f9d7) runs at `app.snallo.org` since 2027-01-01**, with all of the above. New in it: boxes follow `offsetTop` of `visualViewport`, so that editing a
+- **v0.2.4 (a541891) runs at `app.snallo.org` since 2027-01-01**, with all of the above. New since v0.2.3: boxes follow `offsetTop` of `visualViewport`, so that editing a
   snall is above the keyboard. Tried on an iPhone by the founder, also writing in a channel. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 - New in v0.2.1: the field for the userid can be emptied (`JoinForm.scala`), a text that is always at the top of one's own channel, and a link from the
@@ -66,9 +66,9 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. **v0.2.4** is built, tested and pushed, but not deployed. It corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
+0. At the next deploy, see if an iPhone loads the page only once. v0.2.4 corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
    of the web client), and shows the field where the user writes when a box is higher than what is visible above the keyboard (`showField`).
-   It is the old client that loads the page, so an iPhone may load it many times once more at this deploy. Look at the deploy after that.
+   It is the old client that loads the page, so the correction is not tried yet. When v0.2.4 was deployed it was loaded once, by v0.2.3. Move the bug to `bug/closed` if it works.
 1. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
    outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`.
@@ -76,7 +76,7 @@ order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder
    `useSuggestion`, `personalData` and the first one in `noSnalls`.
 3. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: is the key still
    there after some days?
-4. To discuss with the founder: `req/open/req-20270101-1910-severalMailAddresses.md` in snallo-reqt, about several mail addresses, and saving one before it is confirmed.
+4. Decided by the founder for v0.4: `severalMailAddresses`, at most 3, and one that is not confirmed is saved but removed after 30 days.
 
 Later: `/open/userid/snalls` and other open channels wait until snalls can be flagged, and so do pictures. Decided by the founder on 2027-01-01.
 
