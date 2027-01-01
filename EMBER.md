@@ -56,23 +56,21 @@ someone has committed since; read `git log` too.
   the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
 - **v0.2.0 (a6f3518) runs at `app.snallo.org` since 2026-12-31**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
+- **v0.2.1 is built and tested, but not deployed** (2027-01-01): the field for the userid can be emptied (`JoinForm.scala`), a text that is always at the
+  top of one's own channel, and a link from the page for joining to what snallo does with personal data. The protocol and what is stored are the same as in v0.2.0.
 
 ## Next
 
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
-order, see `ROADMAP.md` in snallo-reqt. Nothing of it is built yet. Deploy only after a yes from the founder.
+order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-1. **v0.2.1**, small corrections:
-   - `bug/open/bug-20270101-1548-emptyUserid.md` in snallo-reqt: the field for the userid cannot be emptied when joining (`JoinForm.scala`). Found by
-     reading the code, so first write the test in a web browser that fails. "Use the suggestion" brings the suggestion back.
-   - A text at the top of `/snallian/userid/me` that says what it is for, see `meChannel`.
-   - A link to https://snallo.org/#gdpr from the page for joining, and to `#gdpr-sv` when the language is Swedish.
-   - `PROTOCOL.md` says that it may change without a new version number until alpha is released. Alpha is released, so remove that.
-   - At the deploy: see if the clients load themselves again, also on an iPhone. It is the first time it is seen in use.
+1. **Deploy v0.2.1**, and tag it. See if the clients load themselves again, also on an iPhone. It is the first time it is seen in use. Then move the
+   release from `ROADMAP.md` to `DONE.md` in snallo-reqt.
 2. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
    outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`.
-3. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining.
+3. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining. New in v0.2.1:
+   `useSuggestion`, `personalData`, `onlyForMe` and the first one in `noSnalls`.
 4. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: do the text box and the
    dialog for editing a snall stay above the keyboard (`followKeyboard` in `Main.scala` of the web client), and is the key still there after some days?
 
