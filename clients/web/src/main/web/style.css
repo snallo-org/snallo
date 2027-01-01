@@ -174,10 +174,11 @@ a { color: var(--accent); }
   position: fixed;
   z-index: 2;
   inset: 0 0 auto;
-  height: 100vh; height: var(--visible-height, 100dvh); /* above the keyboard of a phone */
+  height: 100vh; height: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh)); /* above the keyboard of a phone */
   display: grid;
   place-items: center;
   padding: 1rem;
+  padding-top: calc(1rem + var(--visible-top, 0px)); /* and below what the web browser has moved out of sight */
   background: #0007;
 }
 .box {

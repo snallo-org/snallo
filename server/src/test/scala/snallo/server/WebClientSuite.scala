@@ -150,7 +150,7 @@ class WebClientSuite extends BrowserSuite:
     bo.savePicture("chat-narrow")
     alma.savePicture("chat-wide")
 
-  browserTest("updateOwnSnall, deleteOwnSnall, othersSnallsAreSafe: a menu on one's own snalls"): f =>
+  browserTest("updateOwnSnall, deleteOwnSnall, othersSnallsAreSafe, editAboveKeyboard: a menu on one's own snalls"): f =>
     import f.*
     val links = Seq("Alma", "Bo").map(server.adminLink)
     server.start()
@@ -182,9 +182,19 @@ class WebClientSuite extends BrowserSuite:
     alma.waitFor("document.activeElement == document.querySelector('.edit-snall textarea')")
     fits(alma, "edit")
     alma.savePicture("snall-edit")
-    alma.eval("document.documentElement.style.setProperty('--visible-height', '420px')") // as with a keyboard
-    alma.waitFor("document.querySelector('.edit-snall button.main').getBoundingClientRect().bottom < 420")
-    alma.eval("document.documentElement.style.removeProperty('--visible-height')")
+    // As with the keyboard of an iPhone, where the web browser also moves what is visible, before or after the keyboard has opened.
+    def imitate(property: String, value: Int, event: String) =
+      alma.eval(s"Object.defineProperty(visualViewport, '$property', { value: $value, configurable: true }); visualViewport.dispatchEvent(new Event('$event'))")
+    def isBoxWithin(top: Int, bottom: Int) =
+      alma.waitFor(s"(r => r.top >= $top && r.bottom <= $bottom)(document.querySelector('.box').getBoundingClientRect())")
+    imitate("height", 420, "resize")
+    isBoxWithin(0, 420)
+    imitate("offsetTop", 200, "scroll")
+    isBoxWithin(200, 620)
+    alma.savePicture("snall-edit-keyboard")
+    imitate("offsetTop", 0, "scroll")
+    isBoxWithin(0, 420)
+    alma.eval("delete visualViewport.height; delete visualViewport.offsetTop; visualViewport.dispatchEvent(new Event('resize'))")
     alma.eval("document.querySelector('.edit-snall textarea').select()")
     alma.command("Input.insertText")("text" -> "Hur byter man språk?")
     alma.click(".edit-snall button.main")

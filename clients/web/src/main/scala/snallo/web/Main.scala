@@ -50,18 +50,27 @@ object Main:
       if location.pathname == "/" || pathInAddress.exists(p => path.isIn(p) || earlier.contains(p)) then dom.window.history.replaceState(null, "", path.text + location.hash)
       else dom.window.history.pushState(null, "", path.text)
 
-  /** On an iPhone the keyboard covers the page instead of making it lower, so the page has to be told how much is visible. */
+  /** On an iPhone the keyboard covers the page instead of making it lower, so the page has to be told how much is visible.
+    * The web browser may also move the visible part down when a field gets the focus, before or after the keyboard has opened.
+    */
   private def followKeyboard(): Unit =
     val visible = dom.window.asInstanceOf[js.Dynamic].visualViewport
     if !js.isUndefined(visible) then
-      val update: js.Function1[js.Any, Unit] = _ =>
+      def update(isResized: Boolean): Unit =
         val isZoomed = (visible.scale.asInstanceOf[Double] - 1).abs > 0.01
         val style = dom.document.documentElement.asInstanceOf[js.Dynamic].style
-        if isZoomed then style.removeProperty("--visible-height")
+        if isZoomed then
+          style.removeProperty("--visible-height")
+          style.removeProperty("--visible-top")
         else
           style.setProperty("--visible-height", s"${visible.height}px")
-          dom.window.scrollTo(0, 0)
-      visible.addEventListener("resize", update)
+          style.setProperty("--visible-top", s"${visible.offsetTop}px")
+          // The channels fit in what is visible, but other pages can be long, and then it is the user who scrolls.
+          if isResized || dom.document.querySelector(".app") != null then dom.window.scrollTo(0, 0)
+      val onResize: js.Function1[js.Any, Unit] = _ => update(isResized = true)
+      val onScroll: js.Function1[js.Any, Unit] = _ => update(isResized = false)
+      visible.addEventListener("resize", onResize)
+      visible.addEventListener("scroll", onScroll)
 
   private var isGoingToLoadAgain = false
 
