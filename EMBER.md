@@ -68,12 +68,11 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. Ask the founder how v0.2.5 works on an iPhone. It has a correction for `bug/open/bug-20270101-2020-settingsShake.md` in snallo-reqt:
-   a box only follows `visualViewport` when the user is writing (`isWriting` in `Main.scala` of the web client). Only tried in Chrome. On an iPhone: drag in the
-   settings, and also edit a snall, write in a channel and write a mail address, which should work as before.
-   Was the page loaded only once at the deploy? v0.2.4 corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
-   of the web client), and shows the field where the user writes when a box is higher than what is visible above the keyboard (`showField`).
-   It is the old client that loads the page, so the deploy of v0.2.5 was the first time that the correction was used. Move the bugs to `bug/closed` if it works.
+0. **Deploy v0.2.6** when the founder says yes. It only has a correction for `bug/open/bug-20270101-2125-scrollBehindBox.md` in snallo-reqt: what is behind a box
+   could be scrolled on an iPhone (`Dialog.scala`). Only tried in Chrome. On an iPhone: drag in the settings, and scroll in a high box, such as the list of places.
+   Also ask if writing works as before with the keyboard: edit a snall, write in a channel and write a mail address. That changed in v0.2.5 (`isWriting` in `Main.scala`).
+   Is the page loaded only once at the deploy? See `bug/open/bug-20270101-1900-loadsManyTimes.md`. Not seen for certain at the deploy of v0.2.5, since the client did not
+   react for a while then. That is not explained: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md`.
 1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored, so show the founder a proposal first.
    The shorter backups (`backupsExpire`) are made outside this repo.
