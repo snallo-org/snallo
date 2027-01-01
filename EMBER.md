@@ -68,9 +68,8 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. Ask the founder if what is behind a box stays where it is on an iPhone, and if a high box, such as the list of places, can still be scrolled. If so, move
-   `bug/open/bug-20270101-2125-scrollBehindBox.md` in snallo-reqt to `bug/closed`. It was corrected in v0.2.6 (`Dialog.scala`), and only tried in Chrome.
-   Not explained, and seen once: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md`.
+0. Not explained, and seen once on an iPhone: `bug/open/bug-20270101-2115-hangsAfterNewVersion.md` in snallo-reqt. Since v0.2.6 what is behind a box stays where it is
+   on an iPhone. That a high box, such as the list of places, can still be scrolled there is only tried in Chrome.
 1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored, so show the founder a proposal first.
    The shorter backups (`backupsExpire`) are made outside this repo.
