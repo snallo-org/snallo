@@ -8,12 +8,12 @@ class WebClientSuite extends BrowserSuite:
     server.start()
     val alma = join(browser.newClient(390, 844, isPhone = true, languages = "sv-SE"), link, "Åsa Öst", connected = "Ansluten")
     waitForPlace(alma, "/snallian/asaost/me")
-    alma.waitForText("Det här är din egen kanal")
+    alma.waitForText("Din egen kanal")
     assert(alma.isTrue("(e => e.scrollWidth <= e.clientWidth)(document.querySelector('.place .name'))"), "me is cut off")
     alma.savePicture("me-empty-swedish")
     say(alma, "köp mjölk")
     waitForTexts(alma, "köp mjölk")
-    alma.waitForText("Det här är din egen kanal") // also when something is written there
+    alma.waitForText("Din egen kanal") // also when something is written there
     alma.savePicture("me-swedish")
     server.stop()
     server.start()
@@ -157,7 +157,7 @@ class WebClientSuite extends BrowserSuite:
     val alma = join(browser.newClient(390, 844, isPhone = true, languages = "sv-SE"), links(0), connected = "Ansluten")
     val bo = join(browser.newClient(1280, 800), links(1), "Bo")
     for tab <- Seq(alma, bo) do goTo(tab, "/snallo/help")
-    assert(!alma.pageText.contains("Det här är din egen kanal"))
+    assert(!alma.pageText.contains("Din egen kanal"))
     say(alma, "Hur byter man sprk?")
     waitForTexts(bo, "Hur byter man sprk?")
     say(alma, "hoppsan")

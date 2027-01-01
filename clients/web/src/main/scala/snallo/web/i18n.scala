@@ -318,7 +318,7 @@ object EnglishTexts extends Texts:
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters characters too long"
   val earlier      = "Show earlier snalls"
-  val onlyForMe    = "This is your own channel, for your own notes, such as things to remember. It is meant to have only one member: you."
+  val onlyForMe    = "Your own channel, for notes and other things to remember. You are the only member."
   def noSnalls(audience: Audience) = audience match
     case Audience.OnlyMe   => "No snalls yet. Write the first one, to remember something! Do not keep passwords here, since whoever runs the server could read them."
     case Audience.Members  => "No snalls yet. A snall is a message on snallo. Write the first one!"
@@ -503,7 +503,7 @@ object SwedishTexts extends Texts:
 
   def tooLong(nbrOfCharacters: Int) = s"$nbrOfCharacters tecken för långt"
   val earlier      = "Visa tidigare snallar"
-  val onlyForMe    = "Det här är din egen kanal, för egna anteckningar, till exempel sådant du vill komma ihåg. Den är tänkt att bara ha en medlem: du."
+  val onlyForMe    = "Din egen kanal, för anteckningar och annat att komma ihåg. Bara du är medlem."
   def noSnalls(audience: Audience) = audience match
     case Audience.OnlyMe   => "Inga snallar än. Skriv den första, för att komma ihåg något! Spara inga lösenord här, för den som sköter servern skulle kunna läsa dem."
     case Audience.Members  => "Inga snallar än. En snall är ett meddelande på snallo. Skriv den första!"
