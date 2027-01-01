@@ -52,7 +52,7 @@ someone has committed since; read `git log` too.
   removed after 30 days, and from the backups within 90 days. Nothing removes it yet.
 - The version of snallo is in `build.sbt`, and `Build.Id` is that and the commit, such as `v0.2.0-a3bc3ba`. The client shows it, and loads itself again when the
   server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Deployed 2026-12-31. The loading
-  worked on the computer of the founder when v0.2.1 was deployed. It has not been seen on an iPhone yet. Clients that are older than this have to be loaded again by hand
+  worked on the computer of the founder when v0.2.1 was deployed, and an iPhone showed v0.2.2 without anyone loading the page again. Clients that are older than this have to be loaded again by hand
   the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
 - **v0.2.2 (68f6c77) runs at `app.snallo.org` since 2027-01-01**, with all of the above. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
@@ -65,13 +65,12 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-1. Ask the founder if an iPhone loaded itself again when v0.2.2 was deployed.
-2. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
+1. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
    outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`.
-3. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining. New in v0.2.1:
+2. The founder looks at the Swedish texts in `i18n.scala`, one part at a time when it is changed, and first the page for joining. New in v0.2.1:
    `useSuggestion`, `personalData` and the first one in `noSnalls`.
-4. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: do the text box and the
+3. Not yet tried in the deployed version: changing the name of a channel, and closing a direct channel. On a real iPhone: do the text box and the
    dialog for editing a snall stay above the keyboard (`followKeyboard` in `Main.scala` of the web client), and is the key still there after some days?
 
 Later: `/open/userid/snalls` and other open channels wait until snalls can be flagged, and so do pictures. Decided by the founder on 2027-01-01.
