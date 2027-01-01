@@ -48,15 +48,15 @@ someone has committed since; read `git log` too.
 - Snallians can edit, delete and copy their own snalls, from a menu in the snall (`SnallMenu.scala`, `EditSnall`, `DeleteSnall`). See "Editing and
   deleting" in PROTOCOL.md. This is protocol version 4. Deployed 2026-12-31, and tried by the founder
   on a computer. There is no way back to 2c14a2a, which cannot read the file of a leaf where a snall has been edited or deleted.
-- **`purgeDeleted` is built (v0.2.5, ccfe35e) but not deployed. It has to be in use by 2027-01-30**, 30 days after the first day when snalls could be
-  deleted, since the client says that the text is removed after 30 days. See `EventLog.purged`, `StateStore.purge`, the setting `purge.afterDays`, and "Editing and
+- What was deleted is purged after 30 days (`purgeDeleted`), since v0.2.5. The first snalls were deleted on 2026-12-31, so nothing is purged before
+  2027-01-30. See `EventLog.purged`, `StateStore.purge`, the setting `purge.afterDays`, and "Editing and
   deleting" in PROTOCOL.md. The format of the files is the same, so it should be possible to go back to v0.2.4, but that is not tried.
   The client also says that it is gone from the backups within 90 days, and that depends on `backupsExpire`, which is not done.
 - The version of snallo is in `build.sbt`, and `Build.Id` is that and the commit, such as `v0.2.0-a3bc3ba`. The client shows it, and loads itself again when the
   server has another build (`LoadAgain`, `loadAgain` in `Main.scala`). Deployed 2026-12-31. The loading
   worked on the computer of the founder when v0.2.1 was deployed, and an iPhone showed v0.2.2 without anyone loading the page again. Clients that are older than this have to be loaded again by hand
   the first time. Raise the last number for corrections and the middle one for something new, and tag what is deployed, such as `v0.2.0`.
-- **v0.2.4 (a541891) runs at `app.snallo.org` since 2027-01-01**, with all of the above. New since v0.2.3: boxes follow `offsetTop` of `visualViewport`, so that editing a
+- **v0.2.5 (ccfe35e) runs at `app.snallo.org` since 2027-01-01**, with all of the above. New in v0.2.3: boxes follow `offsetTop` of `visualViewport`, so that editing a
   snall is above the keyboard. Tried on an iPhone by the founder, also writing in a channel. There is real data since 2026-12-29, so what is stored has to be readable by the next version.
   How it is deployed is not in this repo.
 - New in v0.2.1: the field for the userid can be emptied (`JoinForm.scala`), a text that is always at the top of one's own channel, and a link from the
@@ -68,12 +68,12 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. **Deploy v0.2.5** when the founder says yes, before the rest of v0.3. It also has a correction for `bug/open/bug-20270101-2020-settingsShake.md` in snallo-reqt:
+0. Ask the founder how v0.2.5 works on an iPhone. It has a correction for `bug/open/bug-20270101-2020-settingsShake.md` in snallo-reqt:
    a box only follows `visualViewport` when the user is writing (`isWriting` in `Main.scala` of the web client). Only tried in Chrome. On an iPhone: drag in the
    settings, and also edit a snall, write in a channel and write a mail address, which should work as before.
-   At that deploy, see if an iPhone loads the page only once. v0.2.4 corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
+   Was the page loaded only once at the deploy? v0.2.4 corrects `bug/open/bug-20270101-1900-loadsManyTimes.md` in snallo-reqt (`loadWhenReady` in `Main.scala`
    of the web client), and shows the field where the user writes when a box is higher than what is visible above the keyboard (`showField`).
-   It is the old client that loads the page, so the correction is not tried yet. When v0.2.4 was deployed it was loaded once, by v0.2.3. Move the bug to `bug/closed` if it works.
+   It is the old client that loads the page, so the deploy of v0.2.5 was the first time that the correction was used. Move the bugs to `bug/closed` if it works.
 1. **The rest of v0.3**: `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`, which changes both the protocol and what is stored, so show the founder a proposal first.
    The shorter backups (`backupsExpire`) are made outside this repo.
