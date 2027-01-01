@@ -65,8 +65,10 @@ someone has committed since; read `git log` too.
 The requirements were checked against v0.2.0 on 2027-01-01, and what the first testers said is written there. The founder has decided the
 order, see `ROADMAP.md` in snallo-reqt. Deploy only after a yes from the founder.
 
-0. **v0.2.3**: correct `bug/open/bug-20270101-1937-editAboveKeyboard.md` in snallo-reqt (`followKeyboard` in `Main.scala` of the web client). On an iPhone
-   the box for editing a snall is partly outside the screen the first time. It has to be tried on an iPhone, so deploy when the founder has one at hand.
+0. **v0.2.3** is built, tested and pushed, but not deployed. It corrects `bug/open/bug-20270101-1937-editAboveKeyboard.md` in snallo-reqt: the boxes now follow
+   `offsetTop` of `visualViewport` (`followKeyboard` in `Main.scala` of the web client, `--visible-top` in `style.css`). It is only tested with an imitated
+   keyboard in Chrome. Deploy when the founder has an iPhone at hand, and try editing a snall, writing in a channel, and the box for a mail
+   address, each after loading the page again. Move the bug from `bug/open` if it works.
 1. **v0.3**, in use at the latest on **2027-01-30**: begin with `purgeDeleted` and `configurePurge`. The shorter backups (`backupsExpire`) are made
    outside this repo. Then `simpleJoin`, `confirmAge`, `avoidDoubleAccounts`, `warnInsideApp` and `changeUserId`. The text in `simpleJoin` that a userid
    can be changed later is only true together with `changeUserId`.
